@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { api, keys } from '../lib/api';
@@ -15,7 +15,15 @@ const tabs = [
 export function Simulation() {
   const tab = useUi((s) => s.tab) || 'runs';
   const setTab = useUi((s) => s.setTab);
+  const queryClient = useQueryClient();
   const analytics = useQuery({ queryKey: keys.analytics, queryFn: api.analytics });
+  const liveState = useQuery({
+    queryKey: ['live-state'], queryFn: api.liveState, refetchInterval: 30_000,
+  });
+  const paperStop = useMutation({
+    mutationFn: () => api.stopPaper(),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['live-state'] }),
+  });
   const [robotId, setRobotId] = useState('');
   const [kind, setKind] = useState('DEPOSIT');
   const [amount, setAmount] = useState(100_000);
@@ -52,6 +60,19 @@ export function Simulation() {
                 <div className="text-[11px] text-muted">Позиция: {item.position ?? 0} · {item.last_decision || 'решений нет'}</div>
               </div>
             ))}
+          </div>
+        </Card>
+        <Card title="STOP бумаги">
+          <div className="text-xs">
+            Состояние: {liveState.data?.stop_paper ? 'УСТАНОВЛЕН' : 'снят'}.
+            Флаг останавливает только бумажных роботов — реальные заявки он не трогает.
+          </div>
+          <div className="mt-2">
+            <button className="btn" onClick={() => {
+              if (liveState.data?.stop_paper
+                || window.confirm('Остановить бумажных роботов? Повторное нажатие снимает STOP.'))
+                paperStop.mutate();
+            }}>{liveState.data?.stop_paper ? 'Снять STOP бумаги' : 'STOP бумаги'}</button>
           </div>
         </Card>
       </TabPanel>

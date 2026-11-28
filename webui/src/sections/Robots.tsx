@@ -90,7 +90,6 @@ const paramLabel = (key: string): string =>
 
 const tabs = [
   { id: 'mine', label: 'Мои роботы' },
-  { id: 'live', label: 'Боевой контур' },
   { id: 'instruments', label: 'Инструменты' },
   { id: 'templates', label: 'Алгоритмы' },
   { id: 'wizard', label: 'Мастер робота' },
@@ -101,7 +100,6 @@ export function Robots() {
   const tab = useUi((s) => s.tab) || 'mine';
   const setTab = useUi((s) => s.setTab);
   const mode = useUi((s) => s.mode);
-  const accountId = useUi((s) => s.accountId);
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState('');
   const [calcAmount, setCalcAmount] = useState(100_000);
@@ -115,7 +113,7 @@ export function Robots() {
 
   // Удалённые вкладки не должны оставаться в сохранённом состоянии UI.
   useEffect(() => {
-    if (tab === 'schedule' || tab === 'robot-schedule') setTab('mine');
+    if (tab === 'schedule' || tab === 'robot-schedule' || tab === 'live') setTab('mine');
   }, [tab, setTab]);
 
   const robots = useQuery({ queryKey: keys.robots, queryFn: () => api.robots(), refetchInterval: 30_000 });
@@ -133,18 +131,6 @@ export function Robots() {
     queryFn: () => api.instanceDecisions(historyId),
     enabled: Boolean(historyId),
     refetchInterval: 30_000,
-  });
-  const liveState = useQuery({
-    queryKey: ['live-state'], queryFn: api.liveState, refetchInterval: 15_000,
-    enabled: tab === 'live',
-  });
-  const liveOrders = useQuery({
-    queryKey: ['live-orders'], queryFn: api.liveOrders, refetchInterval: 15_000,
-    enabled: tab === 'live',
-  });
-  const tradingState = useQuery({
-    queryKey: ['trading-status'], queryFn: api.tradingStatus, refetchInterval: 15_000,
-    enabled: tab === 'live',
   });
   const favs = useQuery({
     queryKey: ['instrument-favorites'], queryFn: api.instrumentFavorites,
@@ -179,27 +165,6 @@ export function Robots() {
     mutationFn: ({ dryRun, day }: { dryRun: boolean; day?: string }) => api.liveRun(dryRun, day),
     onSuccess: (data) => { setNotice(data.stdout || 'прогон завершён'); refreshAll(); },
     onError: (error) => setNotice(`Ошибка прогона: ${error.message}`),
-  });
-  const closeAll = useMutation({
-    mutationFn: (account: string) => api.closeAll(account),
-    onSuccess: (data) => {
-      const errors = data.errors.length ? `; ошибок: ${data.errors.length}` : '';
-      setNotice(`Счёт ${data.account}: закрыто позиций ${data.closed}; `
-        + `пропусков ${data.skipped.length}${errors}`);
-      refreshAll();
-    },
-    onError: (error) => setNotice(`Ошибка закрытия: ${error.message}`),
-  });
-  const flag = useMutation({
-    mutationFn: async ({ kind, value }: { kind: 'real' | 'paper'; value: 'set' | 'clear' }): Promise<Record<string, unknown>> =>
-      kind === 'real'
-        ? await api.stopReal(value === 'set' ? 'set' : 'clear')
-        : await api.stopPaper(),
-    onSuccess: () => refreshAll(),
-  });
-  const tradingToggle = useMutation({
-    mutationFn: (enabled: boolean) => api.tradingToggle(enabled),
-    onSuccess: () => refreshAll(),
   });
   const instrument = useMutation({
     mutationFn: ({ symbol, action }: { symbol: string; action: 'fav' | 'params' | 'refresh' | 'liquid' }) => {
@@ -488,84 +453,23 @@ export function Robots() {
               storageKey="robots" maxHeight="none" empty="Роботов нет — создайте первого" />
             {create.error && <div className="mt-2"><ErrorBox error={create.error} /></div>}
           </Card>
-        </TabPanel>
-
-        <TabPanel value="live">
-          <div className="grid gap-3 md:grid-cols-2">
-            <Card title="Ручной запуск боя">
-              <div className="flex flex-wrap gap-2">
-                <button className="btn" disabled={liveRun.isPending}
-                  onClick={() => liveRun.mutate({ dryRun: true })}>Проверить бой (dry-run)</button>
-                <button className="btn-danger" disabled={liveRun.isPending}
-                  onClick={() => {
-                    if (window.confirm('Отправить реальные заявки одним прогоном по решениям за сегодня?'))
-                      liveRun.mutate({ dryRun: false });
-                  }}>Пустить в бой</button>
-              </div>
-              <p className="mt-2 text-[11px] text-muted">
-                Заявки уходят только по активному роботу на реальном счёте и включённому заданию.
-                Репетиция пишет <code>planned</code>. Результат — в <code>results/live_run.json</code>.
-              </p>
-            </Card>
-            <Card title="Постоянная торговля">
-              <div className="text-xs">
-                таймер: {liveState.data?.live_trading_enabled ? 'включён' : 'выключен'};
-                счёт: {tradingState.data?.enabled ? 'разрешён' : 'запрещён'};
-                следующий прогон: {String(tradingState.data?.next_run ?? '—')}
-              </div>
-              <div className="mt-2 flex flex-wrap gap-2">
-                <button className="btn" onClick={() => tradingToggle.mutate(true)}>Включить постоянную торговлю</button>
-                <button className="btn" onClick={() => tradingToggle.mutate(false)}>Выключить постоянную торговлю</button>
-              </div>
-            </Card>
-            <Card title="STOP и флаги">
-              <div className="text-xs">
-                STOP_REAL (бой): {liveState.data?.stop_real ? 'УСТАНОВЛЕН' : 'снят'};
-                STOP (бумага): {liveState.data?.stop_paper ? 'УСТАНОВЛЕН' : 'снят'};
-                маршрут: виртуальные счета не торгуют
-              </div>
-              {Boolean(liveState.data?.stop_real_note) && (
-                <div className="mt-1 text-[11px] text-loss">
-                  Причина STOP_REAL: {String(liveState.data?.stop_real_note ?? '')}
-                </div>
-              )}
-              <div className="mt-2 flex flex-wrap gap-2">
-                <button className="btn-danger" onClick={() => flag.mutate({ kind: 'real', value: 'set' })}>STOP боя</button>
-                <button className="btn" onClick={() => flag.mutate({ kind: 'real', value: 'clear' })}>Снять STOP боя</button>
-                <button className="btn" onClick={() => flag.mutate({ kind: 'paper', value: 'set' })}>STOP/старт бумаги</button>
-              </div>
-            </Card>
-            <Card title="Закрыть позиции счёта">
-              <div className="text-xs">
-                Закрываются только позиции выбранного счёта — счета остальных роботов не трогаются.
-                Фонд денежного рынка не трогается — его паи это парковка кэша.
-              </div>
-              <div className="mt-2">
-                <button className="btn-danger" disabled={closeAll.isPending || !accountId}
-                  onClick={() => {
-                    if (window.confirm(`ЗАКРЫТЬ ВСЕ позиции счёта ${accountId}? Заявки уйдут брокеру.`))
-                      closeAll.mutate(accountId);
-                  }}>Закрыть всё на счёте {accountId || '(выберите счёт)'}</button>
-              </div>
-              <p className="mt-2 text-[11px] text-muted">
-                Счёт выбирается в верхней строке панели. СТАРТ/СТОП управляют роботом;
-                «Закрыть всё» закрывает позиции, даже если STOP установлен.
-              </p>
-            </Card>
-            <Card title="Последние заявки брокера">
-              <DataTable
-                data={(Array.isArray(liveOrders.data) ? liveOrders.data : []) as Record<string, unknown>[]}
-                columns={[
-                  { header: 'Время', cell: ({ row }) => String(row.original.ts ?? '') },
-                  { header: 'Робот', cell: ({ row }) => String(row.original.client_id ?? '') },
-                  { header: 'Сторона', cell: ({ row }) => String(row.original.side ?? '') },
-                  { header: 'Кол-во', cell: ({ row }) => String(row.original.qty ?? '') },
-                  { header: 'Статус', cell: ({ row }) => String(row.original.status ?? '') },
-                  { header: 'Причина', cell: ({ row }) => String(row.original.reason ?? '') },
-                ]}
-                empty="Заявок пока нет" />
-            </Card>
-          </div>
+          <Card title="Прогон боя вручную">
+            <div className="flex flex-wrap gap-2">
+              <button className="btn" disabled={liveRun.isPending}
+                onClick={() => liveRun.mutate({ dryRun: true })}>Проверить бой (dry-run)</button>
+              <button className="btn-danger" disabled={liveRun.isPending}
+                onClick={() => {
+                  if (window.confirm('Отправить реальные заявки одним прогоном по решениям за сегодня?'))
+                    liveRun.mutate({ dryRun: false });
+                }}>Пустить в бой</button>
+            </div>
+            <p className="mt-2 text-[11px] text-muted">
+              Разовый прогон вне расписания: заявки уходят только по активному роботу на счёте LIVE
+              и включённому заданию. Репетиция пишет <code>planned</code>; сводка — в{' '}
+              <code>results/live_run.json</code>. Постоянная торговля и STOP — в верхней строке панели,
+              заявки брокера — в разделе «Торговля и графики».
+            </p>
+          </Card>
         </TabPanel>
 
         <TabPanel value="instruments">
