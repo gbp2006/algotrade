@@ -77,6 +77,7 @@ export function Library() {
     mutationFn: ({ iid, name }: { iid: string; name: string }) =>
       api.templateFromInstance(iid, name),
     onSuccess: (data) => {
+      setTab('templates');
       setDraft(draftFromTemplate(data));
       setNotice(`Снят снапшот робота ${data.source_instance_id}`);
       refresh();
@@ -85,7 +86,11 @@ export function Library() {
 
   const clone = useMutation({
     mutationFn: ({ id, name }: { id: string; name: string }) => api.cloneTemplate(id, name),
-    onSuccess: (data) => { setDraft(draftFromTemplate(data)); refresh(); },
+    onSuccess: (data) => {
+      setTab('templates');
+      setDraft(draftFromTemplate(data));
+      refresh();
+    },
   });
 
   const specs = library.data?.specs ?? [];
@@ -95,6 +100,7 @@ export function Library() {
   const startFromSpec = (specId: string) => {
     const item = specs.find((s) => s.id === specId);
     if (!item) return;
+    setTab('templates');
     setDraft({
       ...emptyDraft(), spec_id: specId, name: item.title,
       description: item.description ?? '', instrument: item.instruments?.[0] ?? 'CNY',
