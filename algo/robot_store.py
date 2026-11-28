@@ -97,7 +97,22 @@ class RobotStore:
                   max_qty INTEGER, trade_on_expiry INTEGER NOT NULL DEFAULT 0,
                   version INTEGER NOT NULL DEFAULT 1, note TEXT DEFAULT '',
                   description TEXT DEFAULT '', key_ref TEXT DEFAULT '',
-                  source_config TEXT DEFAULT '',
+                  source_config TEXT DEFAULT '', template_id TEXT DEFAULT '',
+                  created_at TEXT, updated_at TEXT);
+                CREATE TABLE IF NOT EXISTS algorithm_descriptions (
+                  spec_id TEXT PRIMARY KEY, description TEXT NOT NULL DEFAULT '',
+                  updated_at TEXT);
+                CREATE TABLE IF NOT EXISTS robot_templates (
+                  id TEXT PRIMARY KEY, spec_id TEXT NOT NULL, name TEXT NOT NULL,
+                  instrument TEXT NOT NULL, params_json TEXT NOT NULL,
+                  description TEXT NOT NULL DEFAULT '',
+                  mode TEXT NOT NULL DEFAULT 'paper',
+                  pricing TEXT, capital REAL, exposure REAL, max_qty INTEGER,
+                  trade_on_expiry INTEGER NOT NULL DEFAULT 0,
+                  schedule_json TEXT NOT NULL DEFAULT '{}',
+                  source_instance_id TEXT NOT NULL DEFAULT '',
+                  origin_template_id TEXT NOT NULL DEFAULT '',
+                  version INTEGER NOT NULL DEFAULT 1,
                   created_at TEXT, updated_at TEXT);
                 CREATE TABLE IF NOT EXISTS param_versions (
                   id INTEGER PRIMARY KEY AUTOINCREMENT, instance_id TEXT NOT NULL,
@@ -161,9 +176,12 @@ class RobotStore:
                 c.execute("ALTER TABLE instances ADD COLUMN source_config TEXT DEFAULT ''")
             if "description" not in icols:
                 c.execute("ALTER TABLE instances ADD COLUMN description TEXT DEFAULT ''")
+            if "template_id" not in icols:
+                c.execute("ALTER TABLE instances ADD COLUMN template_id TEXT DEFAULT ''")
     # ---------- чтение ----------
     def list_instances(self, mode: str | None = None,
-                       status: str | None = None) -> list[dict]:
+                       status: str | None = None,
+                       template_id: str | None = None) -> list[dict]:
         sql, args = "SELECT * FROM instances WHERE 1=1", []
         if mode:
             sql += " AND mode=?"
@@ -171,6 +189,9 @@ class RobotStore:
         if status:
             sql += " AND status=?"
             args.append(status)
+        if template_id is not None:
+            sql += " AND template_id=?"
+            args.append(template_id)
         sql += " ORDER BY id"
         with self._conn() as c:
             return [self._row(r) for r in c.execute(sql, args)]
@@ -179,6 +200,132 @@ class RobotStore:
         with self._conn() as c:
             row = c.execute("SELECT * FROM instances WHERE id=?", (instance_id,)).fetchone()
         return self._row(row) if row else None
+
+    # ---------- алгоритмы и шаблоны (Библиотека) ----------
+    def get_algorithm_description(self, spec_id: str) -> str:
+        """Пользовательское описание алгоритма; пустое — значит кодовое."""
+        with self._conn() as c:
+            row = c.execute(
+                "SELECT description FROM algorithm_descriptions WHERE spec_id=?",
+                (spec_id,)).fetchone()
+        return str(row[0]) if row else ""
+
+    def set_algorithm_description(self, spec_id: str, description: str) -> str:
+        get_spec(spec_id)
+        text = str(description or "")
+        with self._conn() as c:
+            c.execute(
+                "INSERT INTO algorithm_descriptions(spec_id,description,updated_at) "
+                "VALUES (?,?,?) ON CONFLICT(spec_id) DO UPDATE SET "
+                "description=excluded.description, updated_at=excluded.updated_at",
+                (spec_id, text, _now()))
+        return text
+
+    def list_templates(self) -> list[dict]:
+        with self._conn() as c:
+            rows = c.execute("SELECT * FROM robot_templates ORDER BY name, id")
+            return [self._template_row(r) for r in rows]
+
+    def get_template(self, tid: str) -> dict | None:
+        with self._conn() as c:
+            row = c.execute("SELECT * FROM robot_templates WHERE id=?", (tid,)).fetchone()
+        return self._template_row(row) if row else None
+
+    def create_template(self, data: dict, actor: str = "panel") -> dict:
+        tid = str(data.get("id") or "").strip()
+        spec_id = str(data.get("spec_id") or "")
+        if not tid or not spec_id:
+            raise StoreError("нужны id и spec_id шаблона")
+        get_spec(spec_id)
+        mode = data.get("mode", "paper")
+        if mode not in ("paper", "live"):
+            raise StoreError(f"неизвестный режим {mode!r}")
+        params = validate_params(spec_id, data.get("params"))
+        schedule = data.get("schedule") or {}
+        if not isinstance(schedule, dict):
+            raise StoreError("расписание шаблона должно быть объектом")
+        now = _now()
+        row = (
+            tid, spec_id, str(data.get("name") or tid),
+            str(data.get("instrument") or "CNY"), _dumps(params),
+            str(data.get("description") or ""), mode,
+            data.get("pricing"), data.get("capital"), data.get("exposure"),
+            data.get("max_qty"), int(bool(data.get("trade_on_expiry", False))),
+            _dumps(schedule), str(data.get("source_instance_id") or ""),
+            str(data.get("origin_template_id") or ""), 1, now, now,
+        )
+        cols = ("id, spec_id, name, instrument, params_json, description, mode, "
+                "pricing, capital, exposure, max_qty, trade_on_expiry, "
+                "schedule_json, source_instance_id, origin_template_id, "
+                "version, created_at, updated_at")
+        with self._conn() as c:
+            c.execute("INSERT INTO robot_templates (" + cols + ") VALUES (" +
+                      ",".join("?" * len(row)) + ")", row)
+        return self.get_template(tid)  # type: ignore[return-value]
+
+    def update_template(self, tid: str, data: dict, expected_version: int,
+                        reason: str = "", actor: str = "panel") -> dict:
+        old = self.get_template(tid)
+        if old is None:
+            raise StoreError(f"нет шаблона {tid}")
+        if old["version"] != expected_version:
+            raise ConflictError(
+                f"{tid}: версия {expected_version} устарела, сейчас {old['version']}")
+        params = old["params"]
+        if "params" in data:
+            params = validate_params(old["spec_id"], data["params"])
+        schedule = data.get("schedule", old["schedule"])
+        if not isinstance(schedule, dict):
+            raise StoreError("расписание шаблона должно быть объектом")
+        fields = {
+            "name": str(data.get("name", old["name"])),
+            "instrument": str(data.get("instrument", old["instrument"])),
+            "params_json": _dumps(params),
+            "description": str(data.get("description", old["description"]) or ""),
+            "mode": data.get("mode", old["mode"]),
+            "pricing": data.get("pricing", old.get("pricing")),
+            "capital": data.get("capital", old.get("capital")),
+            "exposure": data.get("exposure", old.get("exposure")),
+            "max_qty": data.get("max_qty", old.get("max_qty")),
+            "trade_on_expiry": int(data.get("trade_on_expiry",
+                                            old["trade_on_expiry"])),
+            "schedule_json": _dumps(schedule),
+        }
+        if fields["mode"] not in ("paper", "live"):
+            raise StoreError(f"неизвестный режим {fields['mode']!r}")
+        now = _now()
+        version = old["version"] + 1
+        with self._conn() as c:
+            c.execute(
+                "UPDATE robot_templates SET name=?,instrument=?,params_json=?,"
+                "description=?,mode=?,pricing=?,capital=?,exposure=?,max_qty=?,"
+                "trade_on_expiry=?,schedule_json=?,version=?,updated_at=? "
+                "WHERE id=? AND version=?",
+                (*fields.values(), version, now, tid, expected_version))
+        return self.get_template(tid)  # type: ignore[return-value]
+
+    def delete_template(self, tid: str) -> dict:
+        old = self.get_template(tid)
+        if old is None:
+            raise StoreError(f"нет шаблона {tid}")
+        with self._conn() as c:
+            used = c.execute(
+                "SELECT COUNT(*) FROM instances WHERE template_id=?",
+                (tid,)).fetchone()[0]
+            if used:
+                raise StoreError(
+                    f"шаблон {tid} используется {used} роботами — удаление шаблона "
+                    "возможно, только когда на нём нет развёрнутых роботов")
+            c.execute("DELETE FROM robot_templates WHERE id=?", (tid,))
+        return {"deleted": tid}
+
+    @staticmethod
+    def _template_row(r: sqlite3.Row) -> dict:
+        d = dict(r)
+        d["params"] = json.loads(d.pop("params_json"))
+        d["schedule"] = json.loads(d.pop("schedule_json") or "{}")
+        d["trade_on_expiry"] = bool(d["trade_on_expiry"])
+        return d
 
     def history(self, instance_id: str) -> list[dict]:
         with self._conn() as c:
@@ -354,11 +501,13 @@ class RobotStore:
             int(bool(data.get("trade_on_expiry", False))), 1,
             data.get("note", ""), str(data.get("description") or ""),
             str(data.get("key_ref") or ""),
-            str(data.get("source_config") or ""), now, now,
+            str(data.get("source_config") or ""),
+            str(data.get("template_id") or ""), now, now,
         )
         cols = ("id, spec_id, instrument, params_json, mode, status, account, "
                 "pricing, capital, exposure, max_qty, trade_on_expiry, version, "
-                "note, description, key_ref, source_config, created_at, updated_at")
+                "note, description, key_ref, source_config, template_id, "
+                "created_at, updated_at")
         with self._conn() as c:
             c.execute("INSERT INTO instances (" + cols + ") VALUES (" +
                       ",".join("?" * len(row)) + ")", row)
@@ -398,6 +547,8 @@ class RobotStore:
             "key_ref": str(data.get("key_ref", old.get("key_ref") or "") or ""),
             "source_config": str(data.get("source_config",
                                          old.get("source_config") or "") or ""),
+            "template_id": str(data.get("template_id",
+                                        old.get("template_id") or "") or ""),
         }
         # правка активного робота автоматически ставит его на паузу
         status = "paused" if old["status"] == "active" else old["status"]
@@ -408,7 +559,7 @@ class RobotStore:
             c.execute(
                 "UPDATE instances SET instrument=?,params_json=?,mode=?,account=?,pricing=?,"
                 "capital=?,exposure=?,max_qty=?,trade_on_expiry=?,note=?,description=?,"
-                "key_ref=?,source_config=?,status=?,"
+                "key_ref=?,source_config=?,template_id=?,status=?,"
                 "version=?,updated_at=? WHERE id=? AND version=?",
                 (*fields.values(), status, version, now, iid, expected_version),
             )

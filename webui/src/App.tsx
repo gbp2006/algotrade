@@ -9,6 +9,7 @@ import { useUi } from './store/ui';
 import { ConfirmDialog } from './components/ui';
 import { Portfolio } from './sections/Portfolio';
 import { Charts } from './sections/Charts';
+import { Library } from './sections/Library';
 import { Robots } from './sections/Robots';
 import { Simulation } from './sections/Simulation';
 import { Accounts } from './sections/Accounts';
@@ -18,6 +19,7 @@ import { Logs } from './sections/Logs';
 const sections: { id: Section; label: string; icon: string; path: string }[] = [
   { id: 'portfolio', label: 'Портфель и обзор', icon: '▦', path: '/portfolio' },
   { id: 'charts', label: 'Торговля и графики', icon: '⌁', path: '/charts' },
+  { id: 'library', label: 'Библиотека', icon: '▤', path: '/library' },
   { id: 'robots', label: 'Роботы и алгоритмы', icon: '🤖', path: '/robots' },
   { id: 'simulation', label: 'Тестирование', icon: '▶', path: '/simulation' },
   { id: 'accounts', label: 'Счета и брокеры', icon: '▣', path: '/accounts' },
@@ -28,6 +30,7 @@ const sections: { id: Section; label: string; icon: string; path: string }[] = [
 const content: Record<Section, () => JSX.Element> = {
   portfolio: Portfolio,
   charts: Charts,
+  library: Library,
   robots: Robots,
   simulation: Simulation,
   accounts: Accounts,

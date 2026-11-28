@@ -30,6 +30,9 @@ const schema = z.object({
   on_insufficient: z.enum(['PAUSE', 'MIN_LOT', 'SKIP']),
   min_lots: z.coerce.number().int().min(1).max(1000),
   max_lots: z.coerce.number().int().min(1).max(10000),
+  capital: z.coerce.number().min(0),
+  pricing: z.string(),
+  trade_on_expiry: z.boolean(),
   params: z.record(z.union([z.string(), z.number(), z.boolean()])),
 });
 type RobotForm = z.infer<typeof schema>;
@@ -94,6 +97,7 @@ const tabs = [
   { id: 'templates', label: 'Алгоритмы' },
   { id: 'wizard', label: 'Мастер робота' },
   { id: 'history', label: 'Дневник изменений' },
+  { id: 'versions', label: 'Версии параметров' },
 ];
 
 export function Robots() {
@@ -110,6 +114,7 @@ export function Robots() {
   const [instSearch, setInstSearch] = useState('');
   const [job, setJob] = useState({ id: '', command: '', times: '', note: '' });
   const [scheduleDraft, setScheduleDraft] = useState<Record<string, unknown>>({});
+  const [versionId, setVersionId] = useState('');
 
   // Удалённые вкладки не должны оставаться в сохранённом состоянии UI.
   useEffect(() => {
@@ -217,7 +222,8 @@ export function Robots() {
       name: '', description: '', spec_id: 'prostushka', instrument: 'CNY', mode: 'paper',
       account: '', exposure: 2, sizing_mode: 'PERCENT', sizing_value: 200,
       reaction: 'IMMEDIATE', smoothing_pct: 5, on_insufficient: 'PAUSE',
-      min_lots: 1, max_lots: 100, params: {},
+      min_lots: 1, max_lots: 100, capital: 200000,
+      pricing: '', trade_on_expiry: false, params: {},
     },
   });
 
@@ -242,6 +248,9 @@ export function Robots() {
       sizing_mode: 'PERCENT', sizing_value: Number(robot.exposure ?? 2) * 100,
       reaction: 'IMMEDIATE', smoothing_pct: 5, on_insufficient: 'PAUSE',
       min_lots: 1, max_lots: Number(robot.max_qty ?? 100),
+      capital: Number(robot.capital ?? 200000),
+      pricing: robot.pricing ?? '',
+      trade_on_expiry: !!robot.trade_on_expiry,
       // Новые поля spec (например, лимиты фонда) должны появиться и у старых роботов.
       params: { ...((specs.data ?? []).find((s) => s.id === robot.spec_id)?.defaults ?? {}),
                 ...(robot.params ?? {}) },
@@ -264,6 +273,24 @@ export function Robots() {
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: keys.robots }),
     // Раньше ошибка старта (например, отсутствующий pricing) пропадала молча.
     onError: (error) => setNotice(`Ошибка действия робота: ${error.message}`),
+  });
+  const saveToLibrary = useMutation({
+    mutationFn: (id: string) => api.templateFromInstance(id, ''),
+    onSuccess: (template) => setNotice(`Шаблон «${template.name}» сохранён в Библиотеке`),
+    onError: (error) => setNotice(`Ошибка сохранения шаблона: ${error.message}`),
+  });
+  const versions = useQuery({
+    queryKey: ['param-versions', versionId],
+    queryFn: () => api.instanceVersions(versionId),
+    enabled: !!versionId,
+  });
+  const restore = useMutation({
+    mutationFn: (version: number) => api.restoreVersion(versionId, version),
+    onSuccess: () => {
+      setNotice('Версия параметров возвращена; робот на паузе — запустите его вручную');
+      void queryClient.invalidateQueries({ queryKey: keys.robots });
+      void queryClient.invalidateQueries({ queryKey: ['param-versions', versionId] });
+    },
   });
   const calc = useMutation({
     mutationFn: () => {
@@ -406,6 +433,9 @@ export function Robots() {
           </button>
         </>}
         <button className="btn" onClick={() => void startEdit(robot.id)}>Настроить</button>
+        <button className="btn" onClick={() => setVersionId(robot.id)}>Версии</button>
+        <button className="btn" disabled={saveToLibrary.isPending}
+          onClick={() => saveToLibrary.mutate(robot.id)}>В библиотеку</button>
         {(robot.status === 'draft' || robot.status === 'archived') && <button className="btn-danger"
           onClick={() => { if (window.confirm(`Удалить ${robot.id} из базы? Журнал сделок не трогается.`)) remove.mutate(robot.id); }}>
           Удалить
@@ -425,6 +455,8 @@ export function Robots() {
       description: values.description,
       exposure: values.exposure,
       max_qty: values.max_lots,
+      pricing: values.pricing || undefined,
+      trade_on_expiry: values.trade_on_expiry,
       params: values.params,
     };
     if (editingId) {
@@ -436,7 +468,7 @@ export function Robots() {
       });
     } else {
       create.mutate({ ...payload,
-        capital: values.mode === 'paper' ? 200_000 : undefined });
+        capital: values.mode === 'paper' ? values.capital : undefined });
     }
   });
 
@@ -682,6 +714,18 @@ export function Robots() {
               <label className="text-xs">Максимальный лот
                 <input className="input mt-1" type="number" {...form.register('max_lots')} />
               </label>
+              <label className="text-xs">Режим цены
+                <input className="input mt-1" placeholder="signal / marketable / market"
+                  {...form.register('pricing')} />
+              </label>
+              <label className="text-xs">Капитал для TEST
+                <input className="input mt-1" type="number"
+                  {...form.register('capital', { valueAsNumber: true })} />
+              </label>
+              <label className="mt-1 flex items-center gap-2 text-xs">
+                <input type="checkbox" {...form.register('trade_on_expiry')} />
+                Торговать в день экспирации
+              </label>
               <div className="flex items-end gap-2">
                 <button type="submit" className="btn-primary" disabled={create.isPending || edit.isPending}>
                   {edit.isPending ? 'Сохранение…' : create.isPending ? 'Создание…'
@@ -820,6 +864,42 @@ export function Robots() {
                   ))}
                 </div>
               ) : <div className="empty">Решений пока нет — робот ещё не считал сигнал</div>}
+          </Card>
+        </TabPanel>
+        <TabPanel value="versions">
+          <Card title="Версии параметров робота" action={
+            <select className="input w-64" value={versionId}
+              onChange={(e) => setVersionId(e.target.value)}>
+              <option value="">Выберите робота</option>
+              {(robots.data ?? []).map((robot) => (
+                <option key={robot.id} value={robot.id}>{robot.note || robot.id}</option>
+              ))}
+            </select>
+          }>
+            <p className="mb-3 text-xs text-muted">
+              Возврат версии меняет параметры того же инстанса и счёта. Активный робот встанет
+              на паузу — заявки уйдут только после нового «Старт».
+            </p>
+            {!versionId ? <div className="empty">Выберите робота</div>
+              : versions.isLoading ? <div className="skeleton h-20" />
+              : (versions.data ?? []).length ? (
+                <div className="grid gap-2">
+                  {[...(versions.data ?? [])].reverse().map((v) => (
+                    <div key={v.version}
+                      className="rounded-lg border-l-2 border-accent bg-elevated p-3 text-xs">
+                      <div className="flex flex-wrap justify-between gap-2 text-[11px] text-muted">
+                        <span>Версия {v.version} · {time(v.created_at)} · {v.actor}</span>
+                        <button className="btn" disabled={restore.isPending}
+                          onClick={() => restore.mutate(v.version)}>Вернуть</button>
+                      </div>
+                      <div className="mt-1">{v.reason || 'без причины'}</div>
+                      <pre className="num mt-1 overflow-x-auto text-[10px] text-muted">
+                        {v.params_json.slice(0, 220)}
+                      </pre>
+                    </div>
+                  ))}
+                </div>
+              ) : <div className="empty">Версий пока нет</div>}
           </Card>
         </TabPanel>
       </Tabs>

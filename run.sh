@@ -23,6 +23,7 @@ case "${1:-help}" in
   backup) "$PY" scripts/95_backup_db.py ;;
   migrate-pg) "$PY" scripts/97_migrate_to_postgres.py ;;
   assign-paper-accounts) "$PY" scripts/98_assign_paper_accounts.py ;;
+  seed-library) "$PY" scripts/90_seed_robot_library.py ;;
   start-project) bash scripts/start_project.sh ;;
   check-ui) node webui/check-all.mjs "${2:-http://192.168.0.230/}" ;;
   # --arm и FINAM_ALLOW_TRADING убраны (ADR 27.11): команда задания live-run
@@ -82,8 +83,9 @@ usage: ./run.sh <команда>
   backup   консистентный бэкап trades/robots/paper_metrics в backups/db (0600)
   migrate-pg  однократный перенос служебных данных SQLite в PostgreSQL
   assign-paper-accounts  развести бумажных роботов по отдельным TEST-счетам
+  seed-library        скопировать текущих роботов в Библиотеку шаблонов
   start-project  полный старт на WSL: PostgreSQL, миграция, панель, проверка
-  check-ui   headless: 7 разделов, вкладки, правка счёта, deep-link, 0 ошибок JS
+  check-ui   headless: 8 разделов, вкладки, правка счёта, deep-link, 0 ошибок JS
   live-run боевой контур по заданию активного LIVE-робота (заявки уходят)
   live     то же, что live-run (старое имя)
   live-dry явная репетиция боя: проверяет всё, но заявки НЕ уходят

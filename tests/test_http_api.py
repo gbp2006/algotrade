@@ -117,12 +117,32 @@ class TestHTTPApi(unittest.TestCase):
         self.assertIn("real", analytics)
         self.assertIn("portfolio", analytics)
 
+    def test_library_api_routes(self):
+        with tempfile.TemporaryDirectory() as d:
+            store = RobotStore(Path(d) / "robots.db")
+            store.init_db()
+            with mock.patch.object(api, "_default_store", store):
+                status, data = request(web_app.app, "GET", "/api/library")
+                self.assertEqual(status, 200)
+                self.assertTrue(data["specs"])
+                status, data = request(
+                    web_app.app, "PATCH", "/api/specs/prostushka/description",
+                    {"description": "Идея: тренд на открытии"})
+                self.assertEqual(status, 200)
+                self.assertEqual(store.get_algorithm_description("prostushka"),
+                                 "Идея: тренд на открытии")
+                status, data = request(
+                    web_app.app, "POST", "/api/library/templates",
+                    {"spec_id": "prostushka", "name": "Мастер", "instrument": "CNY"})
+                self.assertEqual(status, 201, data)
+                self.assertEqual(data["name"], "Мастер")
+
     def test_page_routes_serve_react(self):
         # Прямые ссылки всех разделов: панель сама меняет URL на /portfolio,
         # /charts и т.д. — обновление страницы не должно давать 404.
         paths = ("/", "/trade", "/robots", "/accounts", "/health", "/ui",
-                 "/portfolio", "/charts", "/simulation", "/history", "/logs",
-                 "/ui/logs", "/ui/charts")
+                 "/portfolio", "/charts", "/library", "/simulation", "/history",
+                 "/logs", "/ui/logs", "/ui/charts")
         for path in paths:
             status, html = request(web_app.app, "GET", path)
             self.assertEqual(status, 200, path)

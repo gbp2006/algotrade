@@ -23,9 +23,9 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from algo import (account_poller, backtest_preview,
                   cash_flow_store, instruments_catalog as catalog,
-                  live_control, robot_library as lib, robot_schedule,
-                  robot_trade, scheduler, strategy_descriptions as sd,
-                  trade_journal as tj)
+                  live_control, robot_library as lib, robot_naming as naming,
+                  robot_schedule, robot_trade, scheduler,
+                  strategy_descriptions as sd, trade_journal as tj)
 from algo.broker import position_ops as pos, registry
 from algo.broker.finam import FinamBroker
 from algo.broker.secrets import resolve_secret
@@ -115,29 +115,16 @@ def instances(mode: str | None = None, status: str | None = None,
     return instances_view(store, mode, status)
 
 
-_TRANSLIT = {
-    "а": "a", "б": "b", "в": "v", "г": "g", "д": "d", "е": "e", "ё": "e",
-    "ж": "zh", "з": "z", "и": "i", "й": "y", "к": "k", "л": "l", "м": "m",
-    "н": "n", "о": "o", "п": "p", "р": "r", "с": "s", "т": "t", "у": "u",
-    "ф": "f", "х": "h", "ц": "ts", "ч": "ch", "ш": "sh", "щ": "sch",
-    "ъ": "", "ы": "y", "ь": "", "э": "e", "ю": "yu", "я": "ya",
-}
-
-
-def _slug(value: str) -> str:
-    """Имя → латинский идентификатор, пригодный для журналов."""
-    text = "".join(_TRANSLIT.get(ch, ch) for ch in value.strip().lower())
-    return re.sub(r"[^a-z0-9]+", "-", text).strip("-")[:40]
+_TRANSLIT = naming.TRANSLIT
+_slug = naming.slug
 
 
 def generated_instance_id(name: str, spec_id: str, instrument: str,
                           store: RobotStore) -> str:
     """Внутренний генератор id: по имени, с уникальным суффиксом."""
-    base = _slug(name) or _slug(f"{spec_id}-{instrument}")
-    candidate, suffix = base, 2
-    while store.get_instance(candidate) is not None:
-        candidate, suffix = f"{base}-{suffix}", suffix + 1
-    return candidate
+    return naming.generated_id(
+        name, f"{spec_id}-{instrument}",
+        lambda iid: store.get_instance(iid) is not None)
 
 
 def create_view(store: RobotStore, payload: dict) -> dict:
@@ -289,6 +276,42 @@ def delete_instance(iid: str, store: RobotStore = Depends(get_store)):
 
 def history_view(store: RobotStore, iid: str) -> list[dict]:
     return store.history(iid)
+
+
+def versions_view(store: RobotStore, iid: str) -> list[dict]:
+    if store.get_instance(iid) is None:
+        raise HTTPException(404, f"нет инстанса {iid}")
+    return store.param_history(iid)
+
+
+@router.get("/instances/{iid}/versions")
+def instance_versions(iid: str, store: RobotStore = Depends(get_store)):
+    return versions_view(store, iid)
+
+
+def restore_version_view(store: RobotStore, iid: str, version: int) -> dict:
+    """Вернуть параметры прежней версии на том же инстансе и счёте."""
+    old = store.get_instance(iid)
+    if old is None:
+        raise HTTPException(404, f"нет инстанса {iid}")
+    target = next((v for v in store.param_history(iid)
+                   if int(v["version"]) == version), None)
+    if target is None:
+        raise HTTPException(404, f"у {iid} нет версии {version}")
+    try:
+        return store.update_instance(
+            iid, {"params": json.loads(target["params_json"])},
+            old["version"], reason=f"возврат версии {version}")
+    except (StoreError, ValueError) as exc:
+        _fail(exc)
+
+
+@router.post("/instances/{iid}/versions/{version}/restore")
+def restore_version(iid: str, version: int,
+                    store: RobotStore = Depends(get_store)):
+    result = restore_version_view(store, iid, version)
+    invalidate_analytics()
+    return result
 
 
 def backtest_preview_view(payload: dict) -> dict:

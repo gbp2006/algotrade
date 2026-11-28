@@ -1,5 +1,5 @@
 export type Mode = 'TEST' | 'LIVE' | 'ALL';
-export type Section = 'portfolio' | 'charts' | 'robots' | 'simulation' | 'accounts' | 'history' | 'logs';
+export type Section = 'portfolio' | 'charts' | 'library' | 'robots' | 'simulation' | 'accounts' | 'history' | 'logs';
 
 export interface Position {
   symbol: string;
@@ -125,6 +125,9 @@ export interface Robot {
   capital?: number | null;
   exposure?: number | null;
   max_qty?: number | null;
+  pricing?: string | null;
+  trade_on_expiry?: boolean;
+  template_id?: string;
   version?: number;
   source_config?: string | null;
   params?: Record<string, string | number | boolean>;
@@ -135,9 +138,39 @@ export interface Spec {
   title: string;
   strategy: string;
   description: string;
+  custom_description?: boolean;
   about: string;
   defaults: Record<string, number | string | boolean>;
   schema: Record<string, string>;
+  instruments?: string[];
+}
+
+export interface RobotTemplate {
+  id: string;
+  spec_id: string;
+  name: string;
+  instrument: string;
+  description: string;
+  params: Record<string, string | number | boolean>;
+  mode: 'paper' | 'live';
+  pricing?: string | null;
+  capital?: number | null;
+  exposure?: number | null;
+  max_qty?: number | null;
+  trade_on_expiry: boolean;
+  schedule: Record<string, unknown>;
+  source_instance_id?: string;
+  origin_template_id?: string;
+  version: number;
+  deployments?: number;
+}
+
+export interface ParamVersion {
+  version: number;
+  params_json: string;
+  reason: string;
+  actor: string;
+  created_at: string;
 }
 
 export interface RuntimeState {

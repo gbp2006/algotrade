@@ -77,6 +77,7 @@ from web.instances_api import (get_store, invalidate_analytics,  # noqa: E402
                                router as instances_router)
 from web.cash_flows_api import router as cash_flows_router  # noqa: E402
 from web.trading_api import router as trading_router  # noqa: E402
+from web.library_api import router as library_router  # noqa: E402
 
 
 def instrument_of(cfg):
@@ -90,6 +91,7 @@ app = FastAPI(title="Algo dashboard")
 app.include_router(instances_router)
 app.include_router(cash_flows_router)
 app.include_router(trading_router)
+app.include_router(library_router)
 app.mount("/static/img", StaticFiles(directory=str(Path(__file__).resolve().parent / "static" / "img")), name="static-img")
 if (WEBUI_DIST / "assets").is_dir():
     app.mount("/ui/assets", StaticFiles(directory=str(WEBUI_DIST / "assets")), name="ui-assets")
@@ -391,10 +393,11 @@ def config_stats(cfg, rows: list[dict], price: float | None = None) -> dict:
 @app.get("/robots", response_class=HTMLResponse)
 @app.get("/accounts", response_class=HTMLResponse)
 @app.get("/health", response_class=HTMLResponse)
-# Все семь разделов панели меняют URL через history.pushState; обновление
+# Все восемь разделов панели меняют URL через history.pushState; обновление
 # страницы или прямая ссылка должна открывать тот же раздел, а не 404.
 @app.get("/portfolio", response_class=HTMLResponse)
 @app.get("/charts", response_class=HTMLResponse)
+@app.get("/library", response_class=HTMLResponse)
 @app.get("/simulation", response_class=HTMLResponse)
 @app.get("/history", response_class=HTMLResponse)
 @app.get("/logs", response_class=HTMLResponse)

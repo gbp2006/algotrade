@@ -1,4 +1,4 @@
-/* Проверяет 7 разделов: меню, вкладки, диалоги, безопасные контролы, правку счёта, deep-link, ошибки JS. */
+/* Проверяет 8 разделов: меню, вкладки, диалоги, безопасные контролы, правку счёта, deep-link, ошибки JS. */
 import puppeteer from 'puppeteer-core';
 
 const url = process.argv[2] || 'http://192.168.0.230/ui/';
@@ -23,6 +23,7 @@ watch(page);
 const REQUIRED = [
   ['Сводка и кривая капитала', 'Позиции', 'Аллокация', 'Метрики и статистика'],
   ['Свечи и индикаторы', 'Сделки роботов', 'Заявки брокера', 'Пополнения и снятия'],
+  ['Алгоритмы', 'Шаблоны роботов', 'Создать шаблон', 'Сохранить в библиотеку'],
   ['Мои роботы', 'Инструменты', 'Мастер робота', 'Проверить бой (dry-run)'],
   ['Песочница и прогоны', 'Симулятор потоков капитала'],
   ['Счета', 'Брокеры и коннекторы', 'Операции и предпросмотр'],
@@ -37,7 +38,7 @@ await page.waitForSelector('button[role="tab"]', { timeout: 15000 });
 await new Promise((r) => setTimeout(r, 1500));
 
 const results = [];
-for (let i = 0; i < 7; i += 1) {
+for (let i = 0; i < 8; i += 1) {
   await page.evaluate((index) => {
     (document.querySelectorAll('aside button')[index] ?? document.querySelector('aside button'))?.click();
   }, i);
@@ -64,7 +65,7 @@ for (let i = 0; i < 7; i += 1) {
     if (!seen.includes(marker)) problems.push(`раздел ${i}: нет «${marker}»`);
   }
   // Вкладка «Боевой контур» удалена: её кнопки разнесены по шапке и разделам.
-  if (i === 2 && seen.includes('Боевой контур')) {
+  if (i === 3 && seen.includes('Боевой контур')) {
     problems.push('раздел 2: вкладка «Боевой контур» всё ещё есть');
   }
   const info = await page.evaluate((tabs) => ({
@@ -371,6 +372,30 @@ for (const handle of await dialogs.$$('button[role="tab"]')) {
 await new Promise((r) => setTimeout(r, 900));
 robotText = (await dialogs.evaluate(() => document.body.innerText || '')).toLowerCase();
 if (!robotText.includes('мастер создания робота')) problems.push('робот: мастер создания не открылся');
+
+// Библиотека: редактор шаблона и диалог развёртывания — только открытие/отмена.
+await dialogs.goto(`${base}/library`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+await new Promise((r) => setTimeout(r, 1500));
+if (!await clickButton(dialogs, 'Создать шаблон')) {
+  problems.push('библиотека: нет кнопки «Создать шаблон»');
+} else {
+  await new Promise((r) => setTimeout(r, 500));
+  const libText = (await dialogs.evaluate(() => document.body.innerText || '')).toLowerCase();
+  if (!libText.includes('новый шаблон робота') || !libText.includes('идея: что и почему торгуем')) {
+    problems.push('библиотека: редактор шаблона не открылся');
+  }
+  if (!await clickButton(dialogs, 'Отмена')) problems.push('библиотека: нет «Отмена» в редакторе');
+}
+await clickButton(dialogs, 'Шаблоны роботов');
+await new Promise((r) => setTimeout(r, 500));
+if (await clickButton(dialogs, 'Развернуть')) {
+  await new Promise((r) => setTimeout(r, 500));
+  const deployDialog = await dialogs.$('[role="dialog"]');
+  if (!deployDialog) problems.push('библиотека: диалог развёртывания не открылся');
+  else if (!await clickButton(dialogs, 'Отмена', deployDialog)) {
+    problems.push('библиотека: нет «Отмена» в диалоге развёртывания');
+  }
+}
 await dialogs.close();
 
 // Причина STOP_REAL обязана приходить в панель (пустая строка, когда флаг снят).
@@ -389,7 +414,8 @@ const deep = await browser.newPage();
 watch(deep);
 for (const [path, label] of [
   ['/portfolio', 'Портфель и обзор'], ['/charts', 'Торговля и графики'],
-  ['/robots', 'Роботы и алгоритмы'], ['/simulation', 'Тестирование'],
+  ['/library', 'Библиотека'], ['/robots', 'Роботы и алгоритмы'],
+  ['/simulation', 'Тестирование'],
   ['/accounts', 'Счета и брокеры'], ['/history', 'Операции и сделки'],
   ['/logs', 'Логи и диагностика'], ['/ui/logs', 'Логи и диагностика'],
 ]) {

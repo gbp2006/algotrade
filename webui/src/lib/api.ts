@@ -1,6 +1,6 @@
 import type {
   Analytics, CashFlowPreview, CashFlowRow, EquityResponse, Health,
-  InstanceEvent, LogItem, Robot, RuntimeState, Spec,
+  InstanceEvent, LogItem, ParamVersion, Robot, RobotTemplate, RuntimeState, Spec,
 } from './types';
 
 export class ApiError extends Error {
@@ -65,6 +65,31 @@ export const api = {
     `/api/instances${mode ? `?mode=${encodeURIComponent(mode)}` : ''}`),
   runtime: () => get<RuntimeState[]>('/api/runtime'),
   specs: () => get<Spec[]>('/api/specs'),
+  library: () => get<{ specs: Spec[]; templates: RobotTemplate[] }>('/api/library'),
+  setSpecDescription: (specId: string, description: string) =>
+    patchRequest<Spec>(`/api/specs/${encodeURIComponent(specId)}/description`, { description }),
+  createTemplate: (payload: Record<string, unknown>) =>
+    post<RobotTemplate>('/api/library/templates', payload),
+  updateTemplate: (id: string, payload: Record<string, unknown>) =>
+    patchRequest<RobotTemplate>(`/api/library/templates/${encodeURIComponent(id)}`, payload),
+  deleteTemplate: (id: string) =>
+    del<{ deleted: string }>(`/api/library/templates/${encodeURIComponent(id)}`),
+  templateFromInstance: (iid: string, name: string) =>
+    post<RobotTemplate>(`/api/library/templates/from-instance/${encodeURIComponent(iid)}`, { name }),
+  cloneTemplate: (id: string, name: string) =>
+    post<RobotTemplate>(`/api/library/templates/${encodeURIComponent(id)}/clone`, { name }),
+  deployTemplate: (id: string, accounts: string[]) =>
+    post<{ created: Robot[]; errors: string[] }>(
+      `/api/library/templates/${encodeURIComponent(id)}/deploy`, { accounts }),
+  deployments: (id: string) =>
+    get<(Robot & { params_match: boolean })[]>(
+      `/api/library/templates/${encodeURIComponent(id)}/deployments`),
+  applyTemplate: (id: string, iid: string) =>
+    post<Robot>(`/api/library/templates/${encodeURIComponent(id)}/apply/${encodeURIComponent(iid)}`, {}),
+  instanceVersions: (iid: string) =>
+    get<ParamVersion[]>(`/api/instances/${encodeURIComponent(iid)}/versions`),
+  restoreVersion: (iid: string, version: number) =>
+    post<Robot>(`/api/instances/${encodeURIComponent(iid)}/versions/${version}/restore`, {}),
   logs: (limit = 100) => get<{ items: LogItem[] }>(`/api/logs?limit=${limit}`),
   health: () => get<Health>('/api/health'),
   journal: (limit = 100) => get<Record<string, unknown>[]>(`/api/journal?limit=${limit}`),
@@ -175,6 +200,7 @@ export const keys = {
   robots: ['robots'] as const,
   runtime: ['runtime'] as const,
   specs: ['specs'] as const,
+  library: ['library'] as const,
   logs: ['logs'] as const,
   health: ['health'] as const,
   journal: ['journal'] as const,
