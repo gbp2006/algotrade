@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import importlib.util
 import json
 import sys
@@ -148,6 +149,83 @@ class TestAccountIsolation(unittest.TestCase):
         self.assertEqual(rc, 2)
         self.assertEqual(FakeGateway.seen, [])  # заявка не ушла
         self.assertTrue(any("STOP_REAL посреди прогона" in n for n in data["notes"]))
+
+    def test_partial_fill_is_caught_up_with_new_client_id(self):
+        """После partial следующий прогон отправляет только разницу до target."""
+        settings = lc.parse_settings({
+            "defaults": {"pricing": "signal"},
+            "accounts": {"A2": {}},
+            "robots": {"r2": {"account": "A2"}},
+        })
+        sym = "CNYRUBF@RTSX"
+        plan = {"target": 1, "price": 12.29, "robots": ["r2"],
+                "pricings": {"signal"}, "expiry": True,
+                "exposures": [2.0], "when": "13:50"}
+        plans = {("A2", ""): {sym: dict(plan)}}
+        state = {"pos": {}}
+
+        class FillBroker:
+            @staticmethod
+            def service():
+                return object()
+
+            def __init__(self, secret=None, account=None):
+                pass
+
+            def place_limit(self, symbol, side, qty, price, account, client_id):
+                return {"order_id": f"o-{client_id[:6]}"}
+
+        def broker_positions(broker, account):
+            return dict(state["pos"])
+
+        stopped = SimpleNamespace(exists=lambda: False)
+        with tempfile.TemporaryDirectory() as tmp:
+            journal = Path(tmp) / "live.csv"
+            summary = Path(tmp) / "live_run.json"
+            patches = (
+                mock.patch.object(mod, "STOP", stopped),
+                mock.patch.object(mod, "STOP_REAL", stopped),
+                mock.patch.object(mod, "assert_stop_clear", lambda stop=None: None),
+                mock.patch.object(mod, "live_settings_from_store", return_value=settings),
+                mock.patch.object(mod, "collect_signals", return_value=(plans, [], [])),
+                mock.patch.object(mod, "FinamBroker", FillBroker),
+                mock.patch.object(mod, "account_equity", return_value=200_000.0),
+                mock.patch.object(mod, "journal_positions", return_value=({}, 0)),
+                mock.patch.object(mod, "reconcile_guard", return_value=[]),
+                mock.patch.object(mod, "broker_positions", new=broker_positions),
+                mock.patch.object(mod, "size_contracts", return_value=5),
+                mock.patch.object(mod, "expiry_ok", return_value=True),
+                mock.patch.object(mod.tj, "refresh_executions",
+                                  return_value={"updated": 0, "checked": 0, "details": {}}),
+                mock.patch.object(mod, "sync_live_runtime", return_value=[]),
+                mock.patch.object(mod, "RobotStore",
+                                  return_value=SimpleNamespace()),
+                mock.patch.object(mod, "OrderGateway", ex.OrderGateway),
+                mock.patch.object(mod, "LIVE", journal),
+                mock.patch.object(mod, "SUMMARY", summary),
+            )
+            with ExitStack() as stack:
+                for patcher in patches:
+                    stack.enter_context(patcher)
+                self.assertEqual(mod.main([]), 0)
+                with journal.open(encoding="utf-8") as f:
+                    first = list(csv.DictReader(f))
+
+                # брокер исполнил 2 из 5: позиция та же, target неизменён
+                state["pos"] = {sym: 2}
+                self.assertEqual(mod.main([]), 0)
+                with journal.open(encoding="utf-8") as f:
+                    rows = list(csv.DictReader(f))
+                data = json.loads(summary.read_text(encoding="utf-8"))
+
+        self.assertEqual(len(first), 1)
+        self.assertEqual(int(first[0]["qty"]), 5)
+        self.assertEqual(len(rows), 2)
+        self.assertEqual(int(rows[1]["qty"]), 3)  # остаток, не полный target
+        self.assertNotEqual(rows[1]["client_id"], rows[0]["client_id"])
+        self.assertEqual(rows[1]["status"], "sent")  # не duplicate
+        self.assertTrue(any("догон после частичного исполнения" in n
+                            for n in data["notes"]))
 
 
 if __name__ == "__main__":

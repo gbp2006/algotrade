@@ -286,19 +286,24 @@ def main(argv: list[str] | None = None) -> int:
                 # сайзинг Силаева: лот = equity × экспозиция / (цена × множитель)
                 lots = size_contracts(equity, plan["price"], mult_for(sym), exposure)
                 target = direction * lots  # бумага даёт направление, счёт — размер
+                delta = target - actual.get(sym, 0)
+                side = "buy" if delta > 0 else "sell"
+                # ADR 28.11: ключ от остатка, а не от target — иначе после partial
+                # тот же client_id даёт duplicate и разница не уходит.
                 client_id = decision_client_id(
-                    ids, day, "buy" if target >= actual.get(sym, 0) else "sell",
-                    plan["when"], abs(target))
+                    ids, day, side, plan["when"], abs(delta))
                 status = reason = note = ""
-                delta = 0
                 order = None
 
                 if len(plan["pricings"]) > 1:
                     status, reason = "rejected", "конфликт режимов цены на счёте/символе"
                 else:
-                    delta = target - actual.get(sym, 0)
                     if delta != 0:
-                        side = "buy" if delta > 0 else "sell"
+                        if (target * actual.get(sym, 0) > 0
+                                and abs(actual.get(sym, 0)) < abs(target)):
+                            notes.append(
+                                f"{acc_id}/{sym}: догон после частичного исполнения — "
+                                f"остаток {abs(delta)} из {abs(target)}")
                         if not expiry_ok(day, sym, delta, plan["expiry"], run_day):
                             status, reason = "skipped", "день экспирации"
                         else:
