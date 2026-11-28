@@ -28,3 +28,19 @@ STOP, лимиты, издержки и модель close→open не трог�
 - `docs/MODULES.md` и `PROGRESS.md` обновлены.
 - Проверки: `python3 tests/test_live_runner_accounts.py` — 3/3 (ResourceWarning
   по открытым файлам устранён через `with`).
+
+## 16:46 — Полный цикл
+- `./run.sh test` зелёный; `cd webui && npm test` — 16/16, `npm run build` OK.
+- Коммит `df5a8f2` запушен в master.
+- `./scripts/deploy_wsl.sh --apply --restart` — 214 файлов, md5 OK, панель
+  перезапущена; `./run.sh check-ui` — 7 разделов, `problems=[]`;
+  `/api/health` = OK (`stop=false`, `stop_real=false`). Реальные заявки и STOP
+  не трогались.
+
+### 16:47 — Конец: догон частичного исполнения
+**решено**. Ключ заявки боевого раннера строится от остатка до целевой позиции,
+поэтому `partial` больше не блокирует докупку разницы как `duplicate`; повтор
+того же остатка по-прежнему отсекается журналом. В сводку прогона добавляется
+пояснение догона. ADR и тест в `docs/decisions.md`, `docs/MODULES.md`,
+`tests/test_live_runner_accounts.py`; всё закоммичено, запушено и выложено,
+проверки на WSL зелёные. STOP и лимиты не менялись.
