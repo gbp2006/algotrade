@@ -87,7 +87,13 @@ const clickButton = async (p, text, root = p) => {
     if (label !== text) continue;
     // Скрытые панели вкладок тоже остаются в DOM — кликать по ним нельзя.
     if (!await handle.boundingBox()) continue;
-    await handle.click();
+    await handle.evaluate((item) => item.scrollIntoView({ block: 'center', inline: 'center' }));
+    try {
+      await handle.click();
+    } catch {
+      // Кнопка в горизонтально прокрученной таблице: DOM-клик всё равно сработает.
+      await handle.evaluate((item) => item.click());
+    }
     return true;
   }
   return false;
