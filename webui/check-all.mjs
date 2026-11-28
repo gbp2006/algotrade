@@ -144,8 +144,8 @@ else {
   if (body.new_id !== 'КлФ-9999999') problems.push('правка счёта: новый ID не передан в new_id');
 }
 
-// Регрессия сохранения ключа: секрет идёт в /api/keys, ссылка — в PATCH счёта.
-// Оба запроса перехватываются — реальные данные не меняются.
+// Регрессия сохранения ключа через диалог «Изменить»: секрет идёт в /api/keys,
+// ссылка — в PATCH счёта. Оба запроса перехватываются — данные не меняются.
 let keyPost = null;
 let keyPatch = null;
 const onKeyRequest = (req) => {
@@ -165,7 +165,7 @@ page.on('request', onKeyRequest);
 try {
   await page.evaluate(() => {
     const btn = [...document.querySelectorAll('button')]
-      .find((item) => item.textContent?.trim() === 'Ключ');
+      .find((item) => item.textContent?.trim() === 'Изменить');
     btn?.click();
   });
   await new Promise((r) => setTimeout(r, 400));

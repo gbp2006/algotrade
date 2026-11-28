@@ -41,8 +41,6 @@ export function Accounts() {
   const [newMode, setNewMode] = useState('TEST');
   const [newCapital, setNewCapital] = useState(200_000);
   const [newSecret, setNewSecret] = useState('');
-  const [keyAccount, setKeyAccount] = useState<string | null>(null);
-  const [keySecret, setKeySecret] = useState('');
   const [editSecret, setEditSecret] = useState('');
   const [editOriginalId, setEditOriginalId] = useState('');
   const [editAccount, setEditAccount] = useState<Record<string, unknown> | null>(null);
@@ -141,7 +139,7 @@ export function Accounts() {
     },
     onSuccess: () => {
       invalidateAccounts();
-      setEditAccount(null); setEditSecret(''); setEditOriginalId(''); setKeyAccount(null);
+      setEditAccount(null); setEditSecret(''); setEditOriginalId('');
       setNotice('счёт сохранён');
     },
     onError: (error) => setNotice(`Ошибка сохранения счёта: ${error.message}`),
@@ -170,20 +168,6 @@ export function Accounts() {
     mutationFn: (id: string) => api.deleteAccount(id),
     onSuccess: () => { invalidateAccounts(); setDeleteId(null); },
   });
-  const saveKey = useMutation({
-    mutationFn: async ({ id, secret }: { id: string; secret: string }) => {
-      const ref = `acc:${id}`;
-      await api.saveKey(ref, secret);
-      return api.updateAccount(id, { key_ref: ref });
-    },
-    onSuccess: () => {
-      invalidateAccounts();
-      setKeyAccount(null); setKeySecret('');
-      setNotice('ключ сохранён и привязан к счёту');
-    },
-    onError: (error) => setNotice(`Ошибка сохранения ключа: ${error.message}`),
-  });
-
   if (analytics.isLoading) return <Loading />;
   if (analytics.error) return <ErrorBox error={analytics.error} />;
 
@@ -232,7 +216,6 @@ export function Accounts() {
             if (window.confirm(`ЗАКРЫТЬ ВСЕ позиции счёта ${row.original.id}? Заявки уйдут брокеру.`))
               closePositions.mutate(row.original.id);
           }}>Закрыть всё</button>}
-        <button className="btn" onClick={() => { setKeyAccount(row.original.id); setKeySecret(''); }}>Ключ</button>
         <button className="btn" onClick={() => {
           setEditSecret('');
           setEditOriginalId(String(row.original.id));
@@ -418,15 +401,6 @@ export function Accounts() {
         </TabPanel>
       </Tabs>
 
-      {keyAccount !== null && (
-        <FormDialog title={`API-ключ счёта ${keyAccount}`}
-          message="Секрет пишется в auth.json на сервере (600). В ответе и таблице — только имя ссылки."
-          onCancel={() => setKeyAccount(null)}
-          onConfirm={() => saveKey.mutate({ id: keyAccount, secret: keySecret })}>
-          <input className="input" type="password" value={keySecret}
-            onChange={(e) => setKeySecret(e.target.value)} placeholder="tapi_sk_..." />
-        </FormDialog>
-      )}
       {editAccount !== null && (
         <FormDialog title="Редактирование счёта"
           onCancel={() => { setEditAccount(null); setEditSecret(''); setEditOriginalId(''); }}
