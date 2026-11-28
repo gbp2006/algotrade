@@ -303,6 +303,27 @@ if (tableUi.rows) {
   const visible = await robotTable.evaluate(() => [...document.querySelectorAll('thead th')]
     .some((item) => (item.textContent ?? '').trim().startsWith('Позиция')));
   if (toggle === null || visible === toggle) problems.push('роботы: переключатель колонок не работает');
+
+  // Перетаскивание заголовка меняет порядок колонок (Equity ставим перед «Статус»).
+  const dragged = await robotTable.evaluate(() => {
+    const ths = [...document.querySelectorAll('thead th')];
+    const src = ths.find((item) => (item.textContent ?? '').trim().startsWith('Equity'));
+    const dst = ths.find((item) => (item.textContent ?? '').trim().startsWith('Статус'));
+    if (!src || !dst) return false;
+    const dt = new DataTransfer();
+    src.dispatchEvent(new DragEvent('dragstart', { bubbles: true, dataTransfer: dt }));
+    dst.dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    dst.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt }));
+    src.dispatchEvent(new DragEvent('dragend', { bubbles: true, dataTransfer: dt }));
+    return true;
+  });
+  await new Promise((r) => setTimeout(r, 250));
+  const order = await robotTable.evaluate(() => [...document.querySelectorAll('thead th')]
+    .map((item) => (item.textContent ?? '').trim()));
+  const indexOf = (prefix) => order.findIndex((item) => item.startsWith(prefix));
+  if (!dragged || indexOf('Equity') < 0 || indexOf('Equity') >= indexOf('Статус')) {
+    problems.push('роботы: перетаскивание колонок не меняет порядок');
+  }
 }
 await robotTable.close();
 

@@ -80,12 +80,15 @@ export function DataTable<T>({ data, columns, empty = 'Данных пока н�
   };
   const [sorting, setSorting] = useState<SortingState>(() => load('sort', []));
   const [visibility, setVisibility] = useState<VisibilityState>(() => load('cols', {}));
+  const [columnOrder, setColumnOrder] = useState<string[]>(() => load('order', [] as string[]));
+  const [dragging, setDragging] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   useEffect(() => {
     if (!storageKey) return;
     localStorage.setItem(`dt:${storageKey}:sort`, JSON.stringify(sorting));
     localStorage.setItem(`dt:${storageKey}:cols`, JSON.stringify(visibility));
-  }, [sorting, visibility, storageKey]);
+    localStorage.setItem(`dt:${storageKey}:order`, JSON.stringify(columnOrder));
+  }, [sorting, visibility, columnOrder, storageKey]);
 
   // Ссылка на отфильтрованный массив обязана быть стабильной между
   // перерисовками: react-table на новую ссылку `data` ставит в очередь
@@ -96,15 +99,29 @@ export function DataTable<T>({ data, columns, empty = 'Данных пока н�
     : data), [data, query, searchable]);
   const table = useReactTable({
     data: rows, columns,
-    state: { sorting, columnVisibility: visibility },
+    state: { sorting, columnVisibility: visibility, columnOrder },
     onSortingChange: setSorting,
     onColumnVisibilityChange: setVisibility,
+    onColumnOrderChange: setColumnOrder,
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
     // Пагинации в таблице нет: авто-сброс индекса страницы только дёргает
     // состояние на каждую новую ссылку data — источник того же цикла.
     autoResetPageIndex: false,
   });
+
+  // Порядок храним для всех колонок, включая скрытые: при обратном включении
+  // колонка вернётся на своё место, а не в конец таблицы.
+  const reorder = (from: string, to: string) => {
+    if (!from || from === to) return;
+    const ids = [...new Set([...columnOrder, ...table.getAllLeafColumns().map((c) => c.id)])];
+    const src = ids.indexOf(from);
+    const dst = ids.indexOf(to);
+    if (src < 0 || dst < 0) return;
+    ids.splice(src, 1);
+    ids.splice(dst, 0, from);
+    setColumnOrder(ids);
+  };
   if (!data.length) return <div className="empty">{empty}</div>;
   return (
     <div>
@@ -126,6 +143,7 @@ export function DataTable<T>({ data, columns, empty = 'Данных пока н�
                 {typeof c.columnDef.header === 'string' ? c.columnDef.header : c.id}
               </label>
             ))}
+            <span className="text-[10px] text-muted">порядок — перетаскиванием заголовков</span>
           </div>
         )}
       </div>
@@ -136,18 +154,38 @@ export function DataTable<T>({ data, columns, empty = 'Данных пока н�
             <tr key={group.id}>
               <th className="th sticky top-0 z-10 w-10 bg-surface text-center">№</th>
               {group.headers.map((header) => (
-              <th key={header.id} className="th sticky top-0 z-10 bg-surface"
-                onClick={sortable && header.column.getCanSort()
-                  ? header.column.getToggleSortingHandler() : undefined}
-                style={sortable && header.column.getCanSort() ? { cursor: 'pointer' } : undefined}>
-                {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
-                {sortable && header.column.getCanSort() && (
-                  <span className="ml-1 text-[10px] text-muted">
-                    {{ asc: '▲', desc: '▼' }[header.column.getIsSorted() as string] ?? '↕'}
-                  </span>
-                )}
-              </th>
-            ))}</tr>
+                <th key={header.id}
+                  className={`th sticky top-0 z-10 bg-surface ${dragging === header.id ? 'opacity-50' : ''}`}
+                  draggable={columnToggle}
+                  title={columnToggle ? 'Перетащите, чтобы поменять колонки местами' : undefined}
+                  onClick={sortable && header.column.getCanSort()
+                    ? header.column.getToggleSortingHandler() : undefined}
+                  onDragStart={(event) => {
+                    setDragging(header.column.id);
+                    event.dataTransfer.effectAllowed = 'move';
+                    event.dataTransfer.setData('text/plain', header.column.id);
+                  }}
+                  onDragOver={(event) => {
+                    if (!columnToggle) return;
+                    event.preventDefault();
+                    event.dataTransfer.dropEffect = 'move';
+                  }}
+                  onDrop={(event) => {
+                    if (!columnToggle) return;
+                    event.preventDefault();
+                    reorder(dragging ?? event.dataTransfer.getData('text/plain'), header.column.id);
+                    setDragging(null);
+                  }}
+                  onDragEnd={() => setDragging(null)}
+                  style={{ cursor: columnToggle ? 'grab' : sortable && header.column.getCanSort() ? 'pointer' : undefined }}>
+                  {header.isPlaceholder ? null : flexRender(header.column.columnDef.header, header.getContext())}
+                  {sortable && header.column.getCanSort() && (
+                    <span className="ml-1 text-[10px] text-muted">
+                      {{ asc: '▲', desc: '▼' }[header.column.getIsSorted() as string] ?? '↕'}
+                    </span>
+                  )}
+                </th>
+              ))}</tr>
           ))}</thead>
           <tbody>{table.getRowModel().rows.map((row, index) => (
             <tr key={row.id} className="hover:bg-elevated">
