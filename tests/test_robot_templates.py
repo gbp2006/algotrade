@@ -89,6 +89,15 @@ class TestRobotTemplates(unittest.TestCase):
         self.assertEqual(self.store.get_template("prostushka-copy")["origin_template_id"],
                          "prostushka-snapshot")
 
+    def test_snapshot_drops_obsolete_params(self):
+        inst = self._instance()
+        inst["params"]["risk_vol"] = 0.02  # устаревший параметр после ADR 27.11
+        data = rt.template_from_instance(inst, self.store)
+        data["id"] = "prostushka-legacy"
+        self.store.create_template(data)
+        self.assertNotIn("risk_vol",
+                         self.store.get_template("prostushka-legacy")["params"])
+
     def test_deploy_to_accounts_keeps_template_and_rewrites_schedule(self):
         self.store.create_account({"id": "paper-1", "mode": "TEST", "capital": 200000})
         self.store.create_account({"id": "paper-2", "mode": "TEST", "capital": 200000})

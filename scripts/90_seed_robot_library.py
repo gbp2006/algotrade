@@ -22,11 +22,11 @@ def main() -> int:
     store = RobotStore()
     store.init_db()
     existing = {t.get("source_instance_id") for t in store.list_templates()}
-    created, skipped = 0, 0
+    created, already, failed = 0, 0, 0
     for instance in store.list_instances():
         iid = instance["id"]
         if iid in existing:
-            skipped += 1
+            already += 1
             continue
         data = rt.template_from_instance(instance, store)
         data["id"] = generated_id(
@@ -37,8 +37,9 @@ def main() -> int:
             created += 1
         except ValueError as exc:
             print(f"пропущен {iid}: {exc}", file=sys.stderr)
-            skipped += 1
-    print(f"шаблоны: создано {created}, уже было {skipped}, всего {len(store.list_templates())}")
+            failed += 1
+    print(f"шаблоны: создано {created}, уже было {already}, ошибок {failed}, "
+          f"всего {len(store.list_templates())}")
     return 0
 
 

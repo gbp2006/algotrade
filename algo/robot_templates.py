@@ -41,11 +41,17 @@ def template_from_instance(instance: dict[str, Any], store: Any,
     """Снапшот работающего робота: все настройки и его расписание."""
     saved = read_schedule(store, instance)
     schedule = {key: saved[key] for key in EDITABLE_SCHEDULE if key in saved}
+    # У исторических инстансов могут остаться параметры, которых больше нет в SPEC
+    # (например, risk_vol после удаления ATR-сайзинга). В шаблон их не берём —
+    # иначе валидация не даст сохранить снапшот.
+    schema = get_spec(instance["spec_id"]).schema
+    params = {key: value for key, value in (instance.get("params") or {}).items()
+              if key in schema}
     return {
         "spec_id": instance["spec_id"],
         "name": name or str(instance.get("note") or instance["id"]),
         "instrument": instance["instrument"],
-        "params": dict(instance.get("params") or {}),
+        "params": params,
         "description": str(instance.get("description") or ""),
         "mode": instance.get("mode") or "paper",
         "pricing": instance.get("pricing"),
