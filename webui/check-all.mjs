@@ -249,6 +249,13 @@ const robotTable = await browser.newPage();
 watch(robotTable);
 await robotTable.goto(`${base}/robots`, { waitUntil: 'domcontentloaded', timeout: 30000 });
 await new Promise((r) => setTimeout(r, 1800));
+// Вкладка сохраняется в localStorage — после справочника инструментов
+// открываем именно «Мои роботы», где и находится таблица.
+for (const handle of await robotTable.$$('button[role="tab"]')) {
+  const label = await handle.evaluate((item) => item.textContent ?? '');
+  if (label.includes('Мои роботы')) { await handle.click(); break; }
+}
+await new Promise((r) => setTimeout(r, 1200));
 const tableUi = await robotTable.evaluate(() => {
   const wrapper = document.querySelector('table')?.parentElement;
   return {
@@ -281,14 +288,15 @@ if (tableUi.rows) {
       .find((item) => (item.textContent ?? '').trim() === 'Позиция');
     const checkbox = label?.querySelector('input[type="checkbox"]');
     if (!checkbox) return null;
+    // В заголовке есть стрелка сортировки: «Позиция↕», сравниваем префикс.
     const visible = [...document.querySelectorAll('thead th')]
-      .some((item) => (item.textContent ?? '').trim() === 'Позиция');
+      .some((item) => (item.textContent ?? '').trim().startsWith('Позиция'));
     checkbox.click();
     return visible;
   });
   await new Promise((r) => setTimeout(r, 250));
   const visible = await robotTable.evaluate(() => [...document.querySelectorAll('thead th')]
-    .some((item) => (item.textContent ?? '').trim() === 'Позиция'));
+    .some((item) => (item.textContent ?? '').trim().startsWith('Позиция')));
   if (toggle === null || visible === toggle) problems.push('роботы: переключатель колонок не работает');
 }
 await robotTable.close();
