@@ -218,6 +218,8 @@ class RobotStore:
         acc_id = str(data.get("id", "")).strip()
         if not acc_id:
             raise StoreError("не задан id счёта")
+        if self.get_account(acc_id) is not None:
+            raise ConflictError(f"Счёт {acc_id} уже добавлен")
         # Капитал боевого счёта не хранится: размер берётся из equity брокера.
         # Колонка остаётся только для совместимости со старыми строками/бумагой.
         now = _now()

@@ -351,6 +351,11 @@ def create_account(payload: dict, store: RobotStore = Depends(get_store)):
         # TEST-счета имеют имена вида paper-<id> — их не трогаем.
         if str(data.get("mode") or "LIVE").upper() == "LIVE":
             data["id"] = _account_id(data.get("id", ""))
+        # Проверяем дубликат до записи секрета: иначе повторное добавление
+        # перезаписало бы ключ уже существующего счёта и упало с 500.
+        acc_id = str(data.get("id") or "").strip()
+        if acc_id and store.get_account(acc_id) is not None:
+            raise ConflictError(f"Счёт {acc_id} уже добавлен")
         key = str(data.get("key_ref") or "").strip()
         if key.startswith("tapi_sk_"):
             ref = f"acc:{data['id']}"

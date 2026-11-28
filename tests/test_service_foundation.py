@@ -103,6 +103,12 @@ class TestStore(unittest.TestCase):
         self.assertEqual(self.db.get_instance("p-test")["status"], "archived")
         self.assertGreaterEqual(len(self.db.history("p-test")), 4)
 
+    def test_duplicate_account_is_conflict(self):
+        self.db.create_account({"id": "A1"})
+        with self.assertRaises(store.ConflictError) as ctx:
+            self.db.create_account({"id": "A1"})
+        self.assertIn("уже добавлен", str(ctx.exception))
+
     def test_update_account(self):
         self.db.create_account({"id": "A1", "label": "КлФ-A1"})
         r = self.db.update_account("A1", {"max_exposure": 0.25, "label": "КлФ-1"})

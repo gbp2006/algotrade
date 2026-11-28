@@ -200,7 +200,8 @@ else {
 // умирала («страница подвешена»). Здесь проверяем, что ввод в поле поиска
 // не вешает страницу и таблица фильтруется.
 const searchQuery = await page.evaluate(() => {
-  const cell = document.querySelector('tbody tr td');
+  // Первая ячейка — номер строки, поиск берём из второй колонки.
+  const cell = document.querySelector('tbody tr td:nth-child(2)');
   return (cell?.textContent ?? '').trim().slice(0, 3);
 });
 if (!searchQuery) problems.push('поиск по строкам: в таблице счетов нет строк');
@@ -260,6 +261,8 @@ const tableUi = await robotTable.evaluate(() => {
   const wrapper = document.querySelector('table')?.parentElement;
   return {
     rows: document.querySelectorAll('tbody tr').length,
+    firstCell: (document.querySelector('tbody tr td')?.textContent ?? '').trim(),
+    counter: (document.body.innerText || '').includes('Строк:'),
     search: !!document.querySelector('input[placeholder="Поиск по строкам таблицы"]'),
     columns: (document.body.innerText || '').includes('Колонки:'),
     sortable: [...document.querySelectorAll('thead th')]
@@ -268,6 +271,8 @@ const tableUi = await robotTable.evaluate(() => {
   };
 });
 if (!tableUi.rows) problems.push('роботы: нет строк таблицы');
+if (tableUi.firstCell !== '1') problems.push(`роботы: нет нумерации строк (${tableUi.firstCell})`);
+if (!tableUi.counter) problems.push('роботы: нет счётчика строк');
 if (!tableUi.search) problems.push('роботы: нет поиска по строкам таблицы');
 if (!tableUi.columns) problems.push('роботы: нет переключателя колонок');
 if (!tableUi.sortable) problems.push('роботы: колонки не сортируются');

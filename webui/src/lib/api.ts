@@ -17,7 +17,14 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!response.ok) {
     const text = await response.text().catch(() => '');
-    throw new ApiError(response.status, text.slice(0, 300) || response.statusText);
+    let message = text || response.statusText;
+    // FastAPI отдаёт {"detail":"..."} — в панели показываем сам текст ошибки,
+    // а не сырой JSON (например, «Счёт ... уже добавлен» вместо 500).
+    try {
+      const parsed = JSON.parse(text) as { detail?: unknown };
+      if (typeof parsed.detail === 'string') message = parsed.detail;
+    } catch { /* не JSON — оставляем ответ как есть */ }
+    throw new ApiError(response.status, message.slice(0, 300));
   }
   return (await response.json()) as T;
 }

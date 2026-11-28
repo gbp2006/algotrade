@@ -113,6 +113,9 @@ export function DataTable<T>({ data, columns, empty = 'Данных пока н�
           <input className="input w-64" placeholder="Поиск по строкам таблицы"
             value={query} onChange={(e) => setQuery(e.target.value)} />
         )}
+        <span className="text-[11px] text-muted">
+          Строк: {rows.length}{rows.length !== data.length ? ` из ${data.length}` : ''}
+        </span>
         {columnToggle && (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="text-[11px] text-muted">Колонки:</span>
@@ -130,7 +133,9 @@ export function DataTable<T>({ data, columns, empty = 'Данных пока н�
       <div className="overflow-auto rounded-lg border border-line" style={{ maxHeight }}>
         <table className="w-full min-w-[640px] border-collapse">
           <thead>{table.getHeaderGroups().map((group) => (
-            <tr key={group.id}>{group.headers.map((header) => (
+            <tr key={group.id}>
+              <th className="th sticky top-0 z-10 w-10 bg-surface text-center">№</th>
+              {group.headers.map((header) => (
               <th key={header.id} className="th sticky top-0 z-10 bg-surface"
                 onClick={sortable && header.column.getCanSort()
                   ? header.column.getToggleSortingHandler() : undefined}
@@ -144,10 +149,13 @@ export function DataTable<T>({ data, columns, empty = 'Данных пока н�
               </th>
             ))}</tr>
           ))}</thead>
-          <tbody>{table.getRowModel().rows.map((row) => (
-            <tr key={row.id} className="hover:bg-elevated">{row.getVisibleCells().map((cell) => (
-              <td key={cell.id} className="td">{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>
-            ))}</tr>
+          <tbody>{table.getRowModel().rows.map((row, index) => (
+            <tr key={row.id} className="hover:bg-elevated">
+              <td className="td num w-10 text-center text-muted">{index + 1}</td>
+              {row.getVisibleCells().map((cell) => (
+                <td key={cell.id} className="td">{flexRender(cell.column.columnDef.cell, cell.getContext())}</td>
+              ))}
+            </tr>
           ))}</tbody>
         </table>
       </div>

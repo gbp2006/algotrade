@@ -10,6 +10,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from fastapi import HTTPException  # noqa: E402
+
 from algo.robot_store import RobotStore  # noqa: E402
 from web import app as web_app  # noqa: E402
 from web import instances_api as api  # noqa: E402
@@ -117,6 +119,21 @@ class TestApiViews(unittest.TestCase):
             self.assertEqual(acc["key_ref"], "acc:счёт (live)")
             data = __import__("json").loads(path.read_text(encoding="utf-8"))
             self.assertIn("acc:счёт (live)", data["finam"])
+
+    def test_duplicate_account_conflict_does_not_overwrite_key(self):
+        api.create_account({"id": "КлФ-2115210", "mode": "LIVE",
+                            "key_ref": "acc:2115210"}, self.store)
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "auth.json"
+            with mock.patch.object(api, "_auth_path", return_value=path):
+                api._write_key("acc:2115210", "tapi_sk_старый")
+                with self.assertRaises(HTTPException) as ctx:
+                    api.create_account({"id": "2115210", "mode": "LIVE",
+                                        "key_ref": "tapi_sk_новый"}, self.store)
+            self.assertEqual(ctx.exception.status_code, 409)
+            self.assertIn("уже добавлен", str(ctx.exception.detail))
+            data = __import__("json").loads(path.read_text(encoding="utf-8"))
+            self.assertEqual(data["finam"]["acc:2115210"], "tapi_sk_старый")
 
     def test_key_ref_allows_robot_name_with_brackets(self):
         with tempfile.TemporaryDirectory() as tmp:

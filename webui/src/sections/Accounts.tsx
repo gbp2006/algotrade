@@ -204,18 +204,20 @@ export function Accounts() {
       <span className="text-[11px] text-muted">{row.original.keyRef || 'не задан'}</span> },
     { accessorKey: 'status', header: 'Статус', cell: ({ row }) =>
       <span className="text-[11px] text-muted">{row.original.status}</span> },
+    { id: 'close', header: 'Закрыть позиции', enableSorting: false, cell: ({ row }) =>
+      row.original.mode === 'live' ? (
+        <button className="btn-danger" disabled={closePositions.isPending}
+          onClick={() => {
+            if (window.confirm(`ЗАКРЫТЬ ВСЕ позиции счёта ${row.original.id}? Заявки уйдут брокеру.`))
+              closePositions.mutate(row.original.id);
+          }}>Закрыть всё</button>
+      ) : <span className="text-[11px] text-muted">—</span> },
     { id: 'actions', header: 'Действия', enableSorting: false, cell: ({ row }) => (
       <div className="flex gap-1">
         <button className="btn" disabled={refreshAcc.isPending}
           onClick={() => refreshAcc.mutate(row.original.id)}>
           {refreshAcc.isPending ? 'Запрос…' : 'Баланс'}
         </button>
-        {row.original.mode === 'live' && <button className="btn-danger"
-          disabled={closePositions.isPending}
-          onClick={() => {
-            if (window.confirm(`ЗАКРЫТЬ ВСЕ позиции счёта ${row.original.id}? Заявки уйдут брокеру.`))
-              closePositions.mutate(row.original.id);
-          }}>Закрыть всё</button>}
         <button className="btn" onClick={() => {
           setEditSecret('');
           setEditOriginalId(String(row.original.id));
