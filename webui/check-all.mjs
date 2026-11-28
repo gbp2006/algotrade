@@ -33,6 +33,7 @@ const REQUIRED = [
 const SAFE_CLICKS = ['Опросить счета', 'Проверить', 'Рассчитать лот'];
 
 await page.goto(url, { waitUntil: 'networkidle2', timeout: 30000 });
+await page.waitForSelector('button[role="tab"]', { timeout: 15000 });
 await new Promise((r) => setTimeout(r, 1500));
 
 const results = [];
@@ -97,10 +98,22 @@ const checkDialog = async (p, openText, marker, closeText) => {
   if (await p.$('[role="dialog"]')) problems.push(`диалог «${openText}» не закрылся`);
 };
 
+// Вкладка «Счета» сохраняется в localStorage — после обхода разделов и
+// справочника инструментов страница может открыться не на списке счетов.
+const openAccountsList = async (p) => {
+  await p.goto(`${base}/accounts`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await new Promise((r) => setTimeout(r, 1200));
+  for (const handle of await p.$$('button[role="tab"]')) {
+    const label = await handle.evaluate((item) => item.textContent ?? '');
+    if (label.includes('Счета')) { await handle.click(); break; }
+  }
+  await p.waitForFunction(() => [...document.querySelectorAll('button')]
+    .some((item) => item.textContent?.trim() === 'Изменить'), { timeout: 15000 });
+};
+
 // Регрессия правки счёта: старый ID уходит в URL PATCH, новый — только в new_id.
 // Запрос перехватывается и не меняет реальные данные.
-await page.goto(`${base}/accounts`, { waitUntil: 'networkidle2', timeout: 30000 });
-await new Promise((r) => setTimeout(r, 1200));
+await openAccountsList(page);
 let patched = null;
 const onRequest = (req) => {
   if (req.method() === 'PATCH' && req.url().includes('/api/accounts/')) {
@@ -330,8 +343,7 @@ await robotTable.close();
 // Подтверждение удаления счёта и инспектор JSON логов: открыть и отменить.
 const dialogs = await browser.newPage();
 watch(dialogs);
-await dialogs.goto(`${base}/accounts`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-await new Promise((r) => setTimeout(r, 1800));
+await openAccountsList(dialogs);
 await checkDialog(dialogs, 'Удалить', 'Удалить счёт', 'Отмена');
 await dialogs.goto(`${base}/logs`, { waitUntil: 'domcontentloaded', timeout: 30000 });
 await new Promise((r) => setTimeout(r, 2200));
