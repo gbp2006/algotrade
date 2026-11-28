@@ -84,7 +84,11 @@ const base = url.replace(/\/ui\/?$/, '').replace(/\/$/, '');
 const clickButton = async (p, text, root = p) => {
   for (const handle of await root.$$('button')) {
     const label = (await handle.evaluate((item) => item.textContent ?? '')).trim();
-    if (label === text) { await handle.click(); return true; }
+    if (label !== text) continue;
+    // Скрытые панели вкладок тоже остаются в DOM — кликать по ним нельзя.
+    if (!await handle.boundingBox()) continue;
+    await handle.click();
+    return true;
   }
   return false;
 };
