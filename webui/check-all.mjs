@@ -243,6 +243,56 @@ if (!stats) problems.push('инструменты: нет человекочит
 if (stats.startsWith('{')) problems.push('инструменты: сводка показывает сырой JSON');
 await catalog.close();
 
+// Таблица роботов: те же возможности, что у счетов — сортировка, видимость
+// колонок, поиск по строкам и отсутствие ограничения по высоте.
+const robotTable = await browser.newPage();
+watch(robotTable);
+await robotTable.goto(`${base}/robots`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+await new Promise((r) => setTimeout(r, 1800));
+const tableUi = await robotTable.evaluate(() => {
+  const wrapper = document.querySelector('table')?.parentElement;
+  return {
+    rows: document.querySelectorAll('tbody tr').length,
+    search: !!document.querySelector('input[placeholder="Поиск по строкам таблицы"]'),
+    columns: (document.body.innerText || '').includes('Колонки:'),
+    sortable: [...document.querySelectorAll('thead th')]
+      .filter((item) => (item.textContent ?? '').includes('↕')).length,
+    maxHeight: wrapper?.style.maxHeight ?? '',
+  };
+});
+if (!tableUi.rows) problems.push('роботы: нет строк таблицы');
+if (!tableUi.search) problems.push('роботы: нет поиска по строкам таблицы');
+if (!tableUi.columns) problems.push('роботы: нет переключателя колонок');
+if (!tableUi.sortable) problems.push('роботы: колонки не сортируются');
+if (tableUi.maxHeight !== 'none') problems.push(`роботы: таблица ограничена по высоте (${tableUi.maxHeight || 'нет стиля'})`);
+if (tableUi.rows) {
+  await robotTable.evaluate(() => {
+    const th = [...document.querySelectorAll('thead th')]
+      .find((item) => (item.textContent ?? '').trim().startsWith('Equity'));
+    th?.click();
+  });
+  await new Promise((r) => setTimeout(r, 250));
+  const sorted = await robotTable.evaluate(() => [...document.querySelectorAll('thead th')]
+    .some((item) => /▲|▼/.test(item.textContent ?? '')));
+  if (!sorted) problems.push('роботы: клик по заголовку не сортирует');
+
+  const toggle = await robotTable.evaluate(() => {
+    const label = [...document.querySelectorAll('label')]
+      .find((item) => (item.textContent ?? '').trim() === 'Позиция');
+    const checkbox = label?.querySelector('input[type="checkbox"]');
+    if (!checkbox) return null;
+    const visible = [...document.querySelectorAll('thead th')]
+      .some((item) => (item.textContent ?? '').trim() === 'Позиция');
+    checkbox.click();
+    return visible;
+  });
+  await new Promise((r) => setTimeout(r, 250));
+  const visible = await robotTable.evaluate(() => [...document.querySelectorAll('thead th')]
+    .some((item) => (item.textContent ?? '').trim() === 'Позиция'));
+  if (toggle === null || visible === toggle) problems.push('роботы: переключатель колонок не работает');
+}
+await robotTable.close();
+
 // Подтверждение удаления счёта и инспектор JSON логов: открыть и отменить.
 const dialogs = await browser.newPage();
 watch(dialogs);

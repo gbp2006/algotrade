@@ -21,6 +21,15 @@ describe('tableFilter', () => {
     expect(rowMatches(row, '[object object]')).toBe(false);
   });
 
+  it('ищет по строке робота, включая вложенные параметры алгоритма', () => {
+    const row = { id: 'paper-1', note: 'Простушка CNY', mode: 'paper',
+      params: { regime: 'OnceADay' } };
+    expect(rowMatches(row, 'простушка')).toBe(true);
+    expect(rowMatches(row, 'cny')).toBe(true);
+    expect(rowMatches(row, 'onceaday')).toBe(true);
+    expect(rowMatches(row, 'si')).toBe(false);
+  });
+
   it('не зацикливается на ссылках внутри строки', () => {
     const row: Record<string, unknown> = { id: 'loop' };
     row.self = row;

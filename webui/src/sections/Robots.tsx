@@ -103,7 +103,6 @@ export function Robots() {
   const mode = useUi((s) => s.mode);
   const accountId = useUi((s) => s.accountId);
   const queryClient = useQueryClient();
-  const [filter, setFilter] = useState('');
   const [notice, setNotice] = useState('');
   const [calcAmount, setCalcAmount] = useState(100_000);
   const [calcKind, setCalcKind] = useState('DEPOSIT');
@@ -371,7 +370,6 @@ export function Robots() {
     (runtime.data ?? []).map((item) => [item.instance_id, item]));
   const rows: RobotRow[] = (robots.data ?? [])
     .filter((robot) => mode === 'ALL' || robot.mode === (mode === 'LIVE' ? 'live' : 'paper'))
-    .filter((robot) => robot.note.toLowerCase().includes(filter.toLowerCase()))
     .map((robot) => ({
       ...robot,
       position: runtimeById.get(robot.id)?.position ?? null,
@@ -381,7 +379,7 @@ export function Robots() {
     .sort((a, b) => (a.mode === b.mode ? 0 : a.mode === 'live' ? -1 : 1));
 
   const columns: ColumnDef<RobotRow, unknown>[] = [
-    { header: 'Робот', cell: ({ row }) => <div><b>{row.original.note || row.original.id}</b>
+    { accessorFn: (row) => row.note || row.id, header: 'Робот', cell: ({ row }) => <div><b>{row.original.note || row.original.id}</b>
       <div className="text-[10px] text-muted" title={row.original.description || ''}>
         {row.original.description
           ? (row.original.description.length > 90
@@ -390,7 +388,7 @@ export function Robots() {
         {row.original.mode === 'live' && row.original.source_config
           && ` · сигнал: ${row.original.source_config}`}
       </div></div> },
-    { header: 'Счёт', cell: ({ row }) => (
+    { accessorKey: 'account', header: 'Счёт', cell: ({ row }) => (
       <select className="input w-auto max-w-[150px] text-[11px]"
         value={row.original.account ?? ''} title="Сменить счёт робота"
         onChange={(e) => {
@@ -405,11 +403,11 @@ export function Robots() {
         ))}
       </select>
     ) },
-    { header: 'Режим', cell: ({ row }) => <Badge live={row.original.mode === 'live'} /> },
-    { header: 'Статус', cell: ({ row }) => row.original.status },
-    { header: 'Позиция', cell: ({ row }) => <span className="num">{row.original.position ?? 0}</span> },
-    { header: 'Equity', cell: ({ row }) => <span className="num">{money(row.original.equity)} ₽</span> },
-    { header: 'Управление', cell: ({ row }) => {
+    { accessorKey: 'mode', header: 'Режим', cell: ({ row }) => <Badge live={row.original.mode === 'live'} /> },
+    { accessorKey: 'status', header: 'Статус', cell: ({ row }) => row.original.status },
+    { accessorKey: 'position', header: 'Позиция', cell: ({ row }) => <span className="num">{row.original.position ?? 0}</span> },
+    { accessorKey: 'equity', header: 'Equity', cell: ({ row }) => <span className="num">{money(row.original.equity)} ₽</span> },
+    { id: 'actions', header: 'Управление', enableSorting: false, cell: ({ row }) => {
       const robot = row.original;
       const act = (name: string) => action.mutate({ id: robot.id, name });
       return (
@@ -485,11 +483,9 @@ export function Robots() {
       </div>}
       <Tabs tabs={tabs} value={tab} onChange={setTab}>
         <TabPanel value="mine">
-          <Card title="Роботы" action={
-            <input className="input w-56" placeholder="Поиск по имени" value={filter}
-              onChange={(e) => setFilter(e.target.value)} />
-          }>
-            <DataTable data={rows} columns={columns} empty="Роботов нет — создайте первого" />
+          <Card title="Роботы">
+            <DataTable data={rows} columns={columns} sortable columnToggle searchable
+              storageKey="robots" maxHeight="none" empty="Роботов нет — создайте первого" />
             {create.error && <div className="mt-2"><ErrorBox error={create.error} /></div>}
           </Card>
         </TabPanel>
