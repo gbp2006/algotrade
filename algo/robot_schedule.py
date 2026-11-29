@@ -58,17 +58,25 @@ def default_schedule(instance: dict[str, Any]) -> dict[str, Any]:
     iid = str(instance.get("id") or "")
     spec = str(instance.get("spec_id") or "")
     mode = str(instance.get("mode") or "paper")
-    if spec == "channel_break":
-        command = f"./run.sh paper-live --channel --config {iid}"
-        interval, hours_from, hours_to = 10, 9, 23
-    elif spec == "money_market":
-        # Специальный робот: ребаланс фонда через API панели (там же ARM/лимиты).
+    if spec == "money_market":
+        # Специальный робот: ребаланс фонда через API панели (там же лимиты).
         command = (".venv/bin/python scripts/36_mm_rebalance.py --instance " + iid
                    + " --slot-time {time}")
         interval, hours_from, hours_to = None, None, None
     elif mode == "live":
+        # Режим счёта важнее стратегии: живой робот отправляет заявки через
+        # боевой раннер, даже если его стратегия — пробой канала. Иначе
+        # special-case paper-команда оставляла LIVE-робота без заявок.
         command = "./run.sh live-run"
-        interval, hours_from, hours_to = None, None, None
+        # Канал требует частых проверок пробоя в течение дня; остальные живые
+        # роботы приходят по своим фиксированным временам.
+        if spec == "channel_break":
+            interval, hours_from, hours_to = 10, 9, 23
+        else:
+            interval, hours_from, hours_to = None, None, None
+    elif spec == "channel_break":
+        command = f"./run.sh paper-live --channel --config {iid}"
+        interval, hours_from, hours_to = 10, 9, 23
     else:
         command = f"./run.sh paper-live --config {iid}"
         interval, hours_from, hours_to = None, None, None

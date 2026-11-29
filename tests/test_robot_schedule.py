@@ -21,6 +21,8 @@ FUND = {"id": "fund-1", "spec_id": "money_market", "mode": "live",
                    "trade_mon": True, "trade_tue": True, "trade_wed": True,
                    "trade_thu": True, "trade_fri": True,
                    "trade_sat": False, "trade_sun": False}}
+CHANNEL = {"id": "cb-day", "spec_id": "channel_break", "mode": "paper",
+           "params": {"start": "01:00", "switch": "13:00"}}
 
 
 class TestDefaults(unittest.TestCase):
@@ -35,6 +37,22 @@ class TestDefaults(unittest.TestCase):
         default = rs.default_schedule({**PAPER, "mode": "live"})
         self.assertEqual(default["command"], "./run.sh live-run")
         self.assertIn("live-run)", (ROOT / "run.sh").read_text(encoding="utf-8"))
+
+    def test_live_channel_uses_battle_runner(self):
+        # Режим LIVE важнее стратегии: иначе пробой канала уходил в paper-live
+        # и боевой робот оставался без заявок (регрессия 29.11).
+        default = rs.default_schedule({**CHANNEL, "mode": "live"})
+        self.assertEqual(default["command"], "./run.sh live-run")
+        self.assertNotIn("paper-live", default["command"])
+        self.assertEqual((default["interval_min"], default["hours_from"],
+                          default["hours_to"]), (10, 9, 23))
+
+    def test_paper_channel_stays_paper(self):
+        default = rs.default_schedule(CHANNEL)
+        self.assertEqual(default["command"],
+                         "./run.sh paper-live --channel --config cb-day")
+        self.assertEqual((default["interval_min"], default["hours_from"],
+                          default["hours_to"]), (10, 9, 23))
 
     def test_fund_buy_and_sell_times(self):
         default = rs.default_schedule(FUND)
