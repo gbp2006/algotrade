@@ -249,18 +249,19 @@ class TestFundQuoteAge(unittest.TestCase):
         self.assertTrue(result["ok"], result)
 
 
-class TestFundMaxUnits(unittest.TestCase):
-    """«Максимум паёв в портфеле» ограничивает суммарную позицию, не заявку."""
+class TestFundBuyLimit(unittest.TestCase):
+    """Потолок покупки — свободный кэш; старые параметры лимитов не читаются."""
 
-    def _store(self, held: int, max_units: int = 5) -> CloseStore:
+    def _store(self) -> CloseStore:
         inst = {"id": "mm-1", "mode": "live", "account": "A1",
                 "instrument": "CASH", "key_ref": "",
                 "params_json": json.dumps({
                     "regime": "TwiceADay", "symbol": "FMMM@MISX",
-                    "min_balance": 5000, "max_units": max_units,
-                    "max_quote_age_sec": 3600,
+                    "min_balance": 5000, "max_quote_age_sec": 3600,
+                    # мёртвые ключи из старых инстансов — должны игнорироваться
+                    "max_units": 1, "max_qty": 1, "max_exposure": 0.01,
                 })}
-        store = CloseStore([live_account()], {"FMMM@MISX": held}, [inst])
+        store = CloseStore([live_account()], {"FMMM@MISX": 0}, [inst])
         broker = store.brokers["A1"]
         original = broker.account
 
@@ -275,23 +276,14 @@ class TestFundMaxUnits(unittest.TestCase):
             bid=14.211, ask=14.212, last=14.212)
         return store
 
-    def test_buy_uses_only_free_room_to_cap(self):
-        store = self._store(held=4)
+    def test_buy_ignores_old_limit_params(self):
+        store = self._store()
         with close_env(store), mock.patch.object(
                 pos, "STOP_REAL", SimpleNamespace(exists=lambda: False)):
             result = pos.mm_rebalance(store, "mm-1")
         self.assertTrue(result["ok"], result)
         self.assertEqual(len(store.brokers["A1"].sent), 1)
-        self.assertEqual(store.brokers["A1"].sent[0]["qty"], 1)
-
-    def test_cap_exhausted_skips_buy(self):
-        store = self._store(held=5)
-        with close_env(store), mock.patch.object(
-                pos, "STOP_REAL", SimpleNamespace(exists=lambda: False)):
-            result = pos.mm_rebalance(store, "mm-1")
-        self.assertTrue(result["skipped"], result)
-        self.assertIn("лимит паёв", result["reason"])
-        self.assertEqual(store.brokers["A1"].sent, [])
+        self.assertGreater(store.brokers["A1"].sent[0]["qty"], 1000)
 
 
 if __name__ == "__main__":

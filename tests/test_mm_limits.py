@@ -1,4 +1,4 @@
-"""Рабочий путь фонда денежного рынка: лимиты робота и свежесть котировки.
+"""Рабочий путь фонда денежного рынка: лимит из кэша и свежесть котировки.
 
 Исследовательская модель `algo/money_market.py` удалена 28.11; здесь остались
 проверки того, что реально участвует в ребалансировке (`position_ops`).
@@ -21,22 +21,25 @@ from algo.broker.position_ops import OpError, mm_limits  # noqa: E402
 
 
 class TestMmLimits(unittest.TestCase):
-    """Лимиты фонда задаёт пользователь в карточке робота, а не счёт (ADR 26.11)."""
+    """Потолок фонда — свободный кэш счёта, а не числа из карточки (ADR 29.11)."""
 
-    def test_limits_come_from_robot_params(self):
-        ctx = {"capital": 50_000.0,
-               "acc": {"max_qty": 100, "max_exposure": 0.5},
-               "params": {"max_qty": 3043, "max_exposure": 0.9, "max_units": 100000}}
-        limits = mm_limits(ctx)
-        self.assertEqual(limits.max_qty, 3043)
-        self.assertAlmostEqual(limits.max_notional, 45_000.0)
+    def test_limits_follow_free_cash(self):
+        limits = mm_limits({}, cash=20_000.0, price=14.212)
+        self.assertEqual(limits.max_qty, int(20_000.0 / 14.212))
+        self.assertAlmostEqual(limits.max_notional, 20_000.0)
 
-    def test_fallback_to_max_units_and_full_capital(self):
-        ctx = {"capital": 50_000.0, "acc": {},
-               "params": {"max_units": 7000}}
-        limits = mm_limits(ctx)
-        self.assertEqual(limits.max_qty, 7000)
-        self.assertAlmostEqual(limits.max_notional, 50_000.0)
+    def test_old_limit_params_are_ignored(self):
+        ctx = {"params": {"max_qty": 3, "max_exposure": 0.01, "max_units": 5}}
+        limits = mm_limits(ctx, cash=20_000.0, price=14.212)
+        self.assertGreater(limits.max_qty, 1000)
+        self.assertAlmostEqual(limits.max_notional, 20_000.0)
+
+    def test_cash_is_read_from_broker_when_not_passed(self):
+        broker = SimpleNamespace(account=lambda account=None: {
+            "portfolio_mc": {"available_cash": {"value": "15000"}}})
+        limits = mm_limits({"broker": broker, "acc_id": "A1"}, price=14.212)
+        self.assertEqual(limits.max_qty, int(15_000.0 / 14.212))
+        self.assertAlmostEqual(limits.max_notional, 15_000.0)
 
 
 class TestFundQuoteAge(unittest.TestCase):

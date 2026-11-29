@@ -80,18 +80,14 @@ SPECS: dict[str, RobotSpec] = {
         "money_market",
         {"regime": "TwiceADay",          # Off / TwiceADay / OnceADay / OnlyClose
          "symbol": "FMMM@MISX",
-         "min_balance": 5000.0,          # как у OsEngine TmonRebalancer
+         "min_balance": 5000.0,          # единственный резерв: паи продаются до торгов
          "allowed_spread_pct": 0.01,     # фильтр спреда, %
          "time_buy": "23:00",
          "time_sell": "10:05",
          "trade_mon": True, "trade_tue": True, "trade_wed": True,
          "trade_thu": True, "trade_fri": True,
          "trade_sat": False, "trade_sun": False,
-         # Единственный резерв — min_balance: паи продаются в 10:05, до торгов.
-         "max_units": 100000,
-         # Лимиты фонда задаёт пользователь в карточке робота, не счёта (ADR 26.11).
-         "max_qty": 100000,
-         "max_exposure": 1.0,
+         # Потолок покупки — свободный кэш счёта, а не число из карточки (ADR 29.11).
          # Паи котируются реже фьючерсов (ADR 26.11).
          "max_quote_age_sec": 3600,
          "pricing": "marketable"},

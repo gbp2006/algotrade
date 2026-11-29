@@ -116,21 +116,21 @@ def _close_limits(base: Limits, qty: int, price: float, mult: float) -> Limits:
     )
 
 
-def mm_limits(ctx: dict[str, Any]):
-    """Паи фонда считаются штуками, а не фьючерсными контрактами счёта.
+def mm_limits(ctx: dict[str, Any], cash: float | None = None,
+              price: float | None = None) -> Limits:
+    """Потолок фонда — свободный кэш счёта, а не число из настроек.
 
-    Лимиты счёта (`max_qty=100`, `max_exposure=0.5`) калиброваны под CNY
-    (~12 000 ₽ за контракт). Пай стоит ~14 ₽, поэтому парковка свободного кэша
-    упиралась в эти лимиты. Плеча нет: покупаем только на свободные деньги,
-    потолок — `max_units` из параметров робота (ADR 26.11).
+    Лимиты фьючерсного счёта (`max_qty=100`, `max_exposure=0.5`) калиброваны
+    под контракт CNY (~12 000 ₽) и блокируют покупку паёв по ~14 ₽ (ADR 26.11).
+    Плеча нет: сколько денег свободно, столько паёв и можно купить. Никаких
+    констант и параметров робота не требуется. При продаже `_close_limits`
+    расширяет лимит до фактического объёма позиции — нехватка кэша не мешает.
     """
-    p = ctx["params"]
-    # Значения задаются пользователем в карточке робота; по умолчанию берём
-    # max_units и полный капитал (паи без плеча).
-    max_qty = int(p.get("max_qty") or p.get("max_units") or 100000)
-    max_exposure = float(p.get("max_exposure") or 1.0)
-    return battle_limits(ctx["capital"], max_exposure=max_exposure,
-                         max_qty=max_qty).as_limits()
+    if cash is None:
+        cash = available_cash(ctx["broker"], ctx["acc_id"])
+    cash = max(float(cash or 0), 0.0)
+    max_qty = int(cash / price) if price and price > 0 else int(cash)
+    return Limits(max_qty=max_qty, max_notional=cash, allowed_symbols=None)
 
 
 def _quote(broker: Any, symbol: str, tick: float, max_age: float = MAX_QUOTE_AGE):
@@ -308,7 +308,7 @@ def mm_rebalance(store: Any, iid: str, *,
             return {"ok": True, "closed": 0, "reason": "нечего закрывать",
                     "symbol": symbol}
         return _send_close(ctx, symbol, int(fund), note="фонд",
-                           limits=mm_limits(ctx), multiplier=1.0,
+                           limits=mm_limits(ctx, cash=balance), multiplier=1.0,
                            max_age=float(p.get("max_quote_age_sec") or MM_QUOTE_AGE))
 
     quote = _quote(ctx["broker"], symbol, 0.0001,
@@ -324,14 +324,8 @@ def mm_rebalance(store: Any, iid: str, *,
 
     free = balance - min_balance
     volume = int(free // quote.ask)  # лот фонда = 1
-    # Максимум паёв — потолок всей позиции, а не только одной заявки.
-    max_units = int(p.get("max_units") or 0)
-    if max_units > 0:
-        volume = min(volume, max_units - int(fund))
     if volume <= 0:
-        reason = ("лимит паёв в портфеле исчерпан" if max_units
-                  else "не хватает до цены пая")
-        return {"ok": True, "skipped": True, "reason": reason,
+        return {"ok": True, "skipped": True, "reason": "не хватает до цены пая",
                 "symbol": symbol}
     if STOP_REAL.exists():
         raise OpError("STOP_REAL установлен")
@@ -343,8 +337,9 @@ def mm_rebalance(store: Any, iid: str, *,
         qty=volume, price=quote.ask, multiplier=1.0, min_step=0.0001,
         order_type="limit", account=ctx["acc_id"], pricing="marketable",
     )
-    result = _gateway(ctx, mm_limits(ctx)).submit(order, account=ctx["acc_id"],
-                                                  stop=STOP_REAL)
+    result = _gateway(ctx, mm_limits(ctx, cash=balance,
+                                     price=quote.ask)).submit(
+        order, account=ctx["acc_id"], stop=STOP_REAL)
     return {"ok": result.status == "sent", "status": result.status,
             "reason": result.reason, "symbol": symbol, "qty": volume,
             "side": "buy", "price": quote.ask, "free_cash": free,
