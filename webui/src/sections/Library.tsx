@@ -140,11 +140,11 @@ export function Library() {
         {notice} <button className="btn ml-2" onClick={() => setNotice('')}>Закрыть</button>
       </div>}
       <Tabs tabs={[
-        { id: 'algorithms', label: 'Алгоритмы' },
+        { id: 'algorithms', label: 'Описания алгоритмов' },
         { id: 'templates', label: 'Шаблоны роботов' },
       ]} value={tab} onChange={setTab}>
         <TabPanel value="algorithms">
-          <Card title="Алгоритмы — что и почему торгуем">
+          <Card title="Описания алгоритмов — что и почему торгуем">
             <p className="mb-3 text-xs text-muted">
               Описание алгоритма редактируется и сохраняется в библиотеке; код стратегии не меняется.
               Из алгоритма создаётся шаблон робота без счёта.

@@ -18,8 +18,8 @@ import { Logs } from './sections/Logs';
 const sections: { id: Section; label: string; icon: string; path: string }[] = [
   { id: 'portfolio', label: 'Портфель и обзор', icon: '▦', path: '/portfolio' },
   { id: 'charts', label: 'Торговля и графики', icon: '⌁', path: '/charts' },
-  { id: 'library', label: 'Библиотека', icon: '▤', path: '/library' },
-  { id: 'robots', label: 'Роботы и алгоритмы', icon: '🤖', path: '/robots' },
+  { id: 'library', label: 'Алгоритмы и шаблоны', icon: '▤', path: '/library' },
+  { id: 'robots', label: 'Роботы', icon: '🤖', path: '/robots' },
   { id: 'accounts', label: 'Счета и брокеры', icon: '▣', path: '/accounts' },
   { id: 'history', label: 'Операции и сделки', icon: '≡', path: '/history' },
   { id: 'logs', label: 'Логи и диагностика', icon: '⚙', path: '/logs' },
