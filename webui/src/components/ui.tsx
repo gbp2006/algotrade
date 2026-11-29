@@ -1,11 +1,11 @@
 import * as TabsPrimitive from '@radix-ui/react-tabs';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import {
-  flexRender, getCoreRowModel, getSortedRowModel, useReactTable,
-  type ColumnDef, type SortingState, type VisibilityState,
+  flexRender, getCoreRowModel, getFilteredRowModel, getSortedRowModel, useReactTable,
+  type ColumnDef, type ColumnFiltersState, type SortingState, type VisibilityState,
 } from '@tanstack/react-table';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { rowMatches } from '../lib/tableFilter';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { columnValues, formatFilterValue, rowMatches } from '../lib/tableFilter';
 
 export function Card({ title, children, action, className = '' }: {
   title?: string; children: ReactNode; action?: ReactNode; className?: string;
@@ -81,14 +81,32 @@ export function DataTable<T>({ data, columns, empty = 'Данных пока н�
   const [sorting, setSorting] = useState<SortingState>(() => load('sort', []));
   const [visibility, setVisibility] = useState<VisibilityState>(() => load('cols', {}));
   const [columnOrder, setColumnOrder] = useState<string[]>(() => load('order', [] as string[]));
+  const [columnFilters, setColumnFilters] = useState<ColumnFiltersState>(
+    () => load('filters', [] as ColumnFiltersState));
   const [dragging, setDragging] = useState<string | null>(null);
   const [query, setQuery] = useState('');
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!storageKey) return;
     localStorage.setItem(`dt:${storageKey}:sort`, JSON.stringify(sorting));
     localStorage.setItem(`dt:${storageKey}:cols`, JSON.stringify(visibility));
     localStorage.setItem(`dt:${storageKey}:order`, JSON.stringify(columnOrder));
-  }, [sorting, visibility, columnOrder, storageKey]);
+    localStorage.setItem(`dt:${storageKey}:filters`, JSON.stringify(columnFilters));
+  }, [sorting, visibility, columnOrder, columnFilters, storageKey]);
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDown = (event: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(event.target as Node)) setMenuOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setMenuOpen(false); };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [menuOpen]);
 
   // Ссылка на отфильтрованный массив обязана быть стабильной между
   // перерисовками: react-table на новую ссылку `data` ставит в очередь
@@ -99,16 +117,38 @@ export function DataTable<T>({ data, columns, empty = 'Данных пока н�
     : data), [data, query, searchable]);
   const table = useReactTable({
     data: rows, columns,
-    state: { sorting, columnVisibility: visibility, columnOrder },
+    state: { sorting, columnVisibility: visibility, columnOrder, columnFilters },
     onSortingChange: setSorting,
     onColumnVisibilityChange: setVisibility,
     onColumnOrderChange: setColumnOrder,
+    onColumnFiltersChange: setColumnFilters,
+    defaultColumn: { filterFn: 'equalsString' },
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
+    getFilteredRowModel: getFilteredRowModel(),
     // Пагинации в таблице нет: авто-сброс индекса страницы только дёргает
     // состояние на каждую новую ссылку data — источник того же цикла.
     autoResetPageIndex: false,
   });
+
+  // Быстрый фильтр строим только по колонкам с реальным полем данных.
+  // Сервисные колонки («Действия», «Закрыть позиции») фильтровать нечем.
+  const filterColumns = columns
+    .map((column) => ({ column, field: (column as { accessorKey?: unknown }).accessorKey }))
+    .filter((item): item is { column: ColumnDef<T, unknown>; field: string } =>
+      typeof item.field === 'string');
+  const columnLabel = (column: ColumnDef<T, unknown>) =>
+    typeof column.header === 'string' ? column.header : ((column as { id?: string }).id ?? '');
+  const currentFilter = (field: string) =>
+    columnFilters.find((item) => item.id === field)?.value ?? '';
+  const setFilter = (field: string, value: string) => setColumnFilters((prev) => {
+    const rest = prev.filter((item) => item.id !== field);
+    return value ? [...rest, { id: field, value }] : rest;
+  });
+  const resetFilters = () => {
+    setColumnFilters([]);
+    setQuery('');
+  };
 
   // Порядок храним для всех колонок, включая скрытые: при обратном включении
   // колонка вернётся на своё место, а не в конец таблицы.
@@ -122,6 +162,7 @@ export function DataTable<T>({ data, columns, empty = 'Данных пока н�
     ids.splice(dst, 0, from);
     setColumnOrder(ids);
   };
+  const shown = table.getRowModel().rows.length;
   if (!data.length) return <div className="empty">{empty}</div>;
   return (
     <div>
@@ -131,23 +172,54 @@ export function DataTable<T>({ data, columns, empty = 'Данных пока н�
             value={query} onChange={(e) => setQuery(e.target.value)} />
         )}
         <span className="text-[11px] text-muted">
-          Строк: {rows.length}{rows.length !== data.length ? ` из ${data.length}` : ''}
+          Строк: {shown}{shown !== data.length ? ` из ${data.length}` : ''}
         </span>
         {columnToggle && (
-          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-            <span className="text-[11px] text-muted">Колонки:</span>
-            {table.getAllLeafColumns().filter((c) => c.getCanHide()).map((c) => (
-              <label key={c.id} className="flex items-center gap-1 text-[11px]">
-                <input type="checkbox" checked={c.getIsVisible()}
-                  onChange={c.getToggleVisibilityHandler()} />
-                {typeof c.columnDef.header === 'string' ? c.columnDef.header : c.id}
-              </label>
-            ))}
-            <span className="text-[10px] text-muted">порядок — перетаскиванием заголовков</span>
+          <div className="relative" ref={menuRef}>
+            <button type="button" className="btn" onClick={() => setMenuOpen(!menuOpen)}>
+              Фильтр и колонки {menuOpen ? '▴' : '▾'}
+            </button>
+            {menuOpen && (
+              <div className="absolute right-0 z-30 mt-1 w-72 rounded-lg border border-line bg-surface p-3 shadow-xl">
+                <div className="panel-title mb-2">Быстрый фильтр по колонкам</div>
+                <div className="grid gap-2">
+                  {filterColumns.map(({ column, field }) => (
+                    <label key={field} className="text-[11px] text-muted">
+                      {columnLabel(column)}
+                      <select className="input mt-1 w-full" value={String(currentFilter(field))}
+                        onChange={(e) => setFilter(field, e.target.value)}>
+                        <option value="">Все</option>
+                        {columnValues(data, field).map((value) => (
+                          <option key={value} value={value}>{formatFilterValue(value, field)}</option>
+                        ))}
+                      </select>
+                    </label>
+                  ))}
+                  {!filterColumns.length && (
+                    <span className="text-[11px] text-muted">Фильтруемых колонок нет</span>
+                  )}
+                </div>
+                <div className="panel-title mb-2 mt-3">Видимость колонок</div>
+                <div className="grid gap-1">
+                  {table.getAllLeafColumns().filter((c) => c.getCanHide()).map((c) => (
+                    <label key={c.id} className="flex items-center gap-2 text-[11px]">
+                      <input type="checkbox" checked={c.getIsVisible()}
+                        onChange={c.getToggleVisibilityHandler()} />
+                      {columnLabel(c.columnDef)}
+                    </label>
+                  ))}
+                </div>
+                <div className="mt-2 text-[10px] text-muted">Порядок — перетаскиванием заголовков.</div>
+                <div className="mt-3 flex gap-2">
+                  <button type="button" className="btn" onClick={resetFilters}>Сбросить фильтры</button>
+                  <button type="button" className="btn" onClick={() => setMenuOpen(false)}>Закрыть</button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>
-      {searchable && !rows.length && <div className="empty">Ничего не найдено</div>}
+      {searchable && !shown && <div className="empty">Ничего не найдено</div>}
       <div className="overflow-auto rounded-lg border border-line" style={{ maxHeight }}>
         <table className="w-full min-w-[640px] border-collapse">
           <thead>{table.getHeaderGroups().map((group) => (

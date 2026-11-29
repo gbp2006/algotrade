@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { rowMatches, rowText } from './tableFilter';
+import { columnValues, filterValue, formatFilterValue, rowMatches, rowText } from './tableFilter';
 
 describe('tableFilter', () => {
   it('находит текст по простым полям строки', () => {
@@ -41,5 +41,26 @@ describe('tableFilter', () => {
     expect(rowText({ a: null, b: undefined })).toBe('');
     expect(rowMatches(null, 'x')).toBe(false);
     expect(rowMatches(undefined, '')).toBe(true);
+  });
+
+  it('быстрый фильтр собирает уникальные скалярные значения колонки', () => {
+    const rows = [
+      { mode: 'live', enabled: true, id: '2', meta: { a: 1 } },
+      { mode: 'paper', enabled: false, id: '10' },
+      { mode: 'live', enabled: true, id: '1' },
+      { mode: '', enabled: null, id: '' },
+    ];
+    expect(columnValues(rows, 'mode')).toEqual(['live', 'paper']);
+    expect(columnValues(rows, 'id')).toEqual(['1', '2', '10']);
+    expect(columnValues(rows, 'meta')).toEqual([]);
+    expect(filterValue({ a: 1 })).toBe('');
+  });
+
+  it('подписи значений фильтра человекочитаемы', () => {
+    expect(formatFilterValue('true', 'enabled')).toBe('Да');
+    expect(formatFilterValue('false', 'enabled')).toBe('Нет');
+    expect(formatFilterValue('live', 'mode')).toBe('LIVE');
+    expect(formatFilterValue('paper', 'mode')).toBe('TEST');
+    expect(formatFilterValue('CNYRUBF@RTSX', 'symbol')).toBe('CNYRUBF@RTSX');
   });
 });

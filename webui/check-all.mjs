@@ -271,7 +271,7 @@ const tableUi = await robotTable.evaluate(() => {
     firstCell: (document.querySelector('tbody tr td')?.textContent ?? '').trim(),
     counter: (document.body.innerText || '').includes('Строк:'),
     search: !!document.querySelector('input[placeholder="Поиск по строкам таблицы"]'),
-    columns: (document.body.innerText || '').includes('Колонки:'),
+    columns: (document.body.innerText || '').includes('Фильтр и колонки'),
     sortable: [...document.querySelectorAll('thead th')]
       .filter((item) => (item.textContent ?? '').includes('↕')).length,
     maxHeight: wrapper?.style.maxHeight ?? '',
@@ -284,6 +284,16 @@ if (!tableUi.search) problems.push('роботы: нет поиска по ст�
 if (!tableUi.columns) problems.push('роботы: нет переключателя колонок');
 if (!tableUi.sortable) problems.push('роботы: колонки не сортируются');
 if (tableUi.maxHeight !== 'none') problems.push(`роботы: таблица ограничена по высоте (${tableUi.maxHeight || 'нет стиля'})`);
+// Меню таблицы: быстрый фильтр и галки видимости спрятаны в подменю.
+await robotTable.evaluate(() => {
+  const button = [...document.querySelectorAll('button')]
+    .find((item) => item.textContent?.includes('Фильтр и колонки'));
+  button?.click();
+});
+await new Promise((r) => setTimeout(r, 300));
+const menuText = await robotTable.evaluate(() => document.body.innerText || '');
+if (!menuText.includes('Быстрый фильтр по колонкам')) problems.push('роботы: нет быстрого фильтра по колонкам');
+if (!menuText.includes('Видимость колонок')) problems.push('роботы: нет галок видимости колонок');
 if (tableUi.rows) {
   await robotTable.evaluate(() => {
     const th = [...document.querySelectorAll('thead th')]

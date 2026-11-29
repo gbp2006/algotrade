@@ -29,3 +29,24 @@ export const rowMatches = (row: unknown, query: string): boolean => {
   if (!needle) return true;
   return rowText(row).toLowerCase().includes(needle);
 };
+
+/** Скалярное значение поля таблицы: объекты и пустые значения не фильтруем. */
+export const filterValue = (value: unknown): string => {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'object') return '';
+  return String(value);
+};
+
+/** Уникальные значения колонки для быстрого фильтра, отсортированные по-русски. */
+export const columnValues = <T,>(rows: T[], field: string): string[] =>
+  [...new Set(rows.map((row) => filterValue((row as Record<string, unknown>)[field])))]
+    .filter(Boolean)
+    .sort((a, b) => a.localeCompare(b, 'ru', { numeric: true }));
+
+/** Человеческая подпись значения в списке фильтра. */
+export const formatFilterValue = (value: string, field: string): string => {
+  if (value === 'true') return 'Да';
+  if (value === 'false') return 'Нет';
+  if (field === 'mode') return value === 'paper' ? 'TEST' : value.toUpperCase();
+  return value;
+};
