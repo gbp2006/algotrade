@@ -17,6 +17,7 @@ import csv
 import json
 import os
 import sys
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -53,6 +54,12 @@ LIVE = ROOT / "results" / "live.csv"
 STOP = ROOT / "results" / "STOP"
 SUMMARY = ROOT / "results" / "live_run.json"
 MSK = timezone(timedelta(hours=3))
+
+
+def summary_path(instance: str = "") -> Path:
+    """Сводка своего задания не затирает отчёт ручного прогона из панели."""
+    name = f"live_run_{instance}.json" if instance else SUMMARY.name
+    return SUMMARY.with_name(name)
 
 
 def read_paper(day: date) -> list[dict]:
@@ -155,10 +162,12 @@ def mult_for(symbol: str) -> float:
     return DEFAULT.mult
 
 
-def write_summary(day, args, counts, settings, plans, notes, fills) -> None:
+def write_summary(day, args, counts, settings, plans, notes, fills,
+                  path: Path | None = None) -> None:
     """Сводка прогона пишется и при досрочном STOP — панель не должна видеть старый JSON."""
-    SUMMARY.parent.mkdir(parents=True, exist_ok=True)
-    SUMMARY.write_text(json.dumps({
+    target = path or summary_path(str(getattr(args, "instance", "") or ""))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps({
         "date": str(day), "armed": True,
         "counts": counts,
         "robots": sorted(settings.robots),
@@ -174,6 +183,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="устаревший флаг, принят для совместимости и ничего не меняет")
     ap.add_argument("--day", default=date.today().isoformat(),
                     help="дата решений из paper.csv (по умолчанию сегодня)")
+    ap.add_argument("--instance", default=os.environ.get("ALGO_JOB_OWNER", ""),
+                    help="id робота своего задания (по умолчанию ALGO_JOB_OWNER)")
     args = ap.parse_args(argv)
 
     # Локов больше нет (ADR 27.11): повторный прогон ловит client_id в журнале.
@@ -189,6 +200,16 @@ def main(argv: list[str] | None = None) -> int:
         if settings.empty:
             print("нет активных live-роботов в store — заявок нет")
             return 0
+
+        owner_id = str(args.instance or "").strip()
+        if owner_id:
+            mine = settings.robots.get(owner_id)
+            if mine is None:
+                print(f"{owner_id}: робот не активен в живом контуре — заявок нет")
+                return 0
+            # Один прогон = один робот: параллельные задания не строят
+            # одинаковые планы и не спорят за один client_id (ADR 29.11).
+            settings = replace(settings, robots={owner_id: mine})
 
         day = date.fromisoformat(args.day)
         # Экспирация проверяется на дату Actual исполнения, а не на дату
@@ -409,8 +430,8 @@ def main(argv: list[str] | None = None) -> int:
 
         notes.extend(sync_live_runtime(RobotStore(), runtime_updates))
         write_summary(day, args, counts, settings, plans, notes, fills)
-        print(f"live {day}: {sum(counts.values())} решений, статусы {counts}, "
-              f"реальные заявки"
+        print(f"live {day} [{owner_id or 'все'}]: {sum(counts.values())} решений, "
+              f"статусы {counts}, реальные заявки"
               f"{'; STOP — сводка записана' if aborted else ''}")
         return 2 if aborted else 0
     finally:

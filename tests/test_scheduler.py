@@ -142,5 +142,20 @@ class TestScheduler(unittest.TestCase):
             self.assertTrue(sch.due(jobs[0], datetime(2026, 11, 25, 13, 50), {}))
 
 
+    def test_job_owner_is_passed_to_runner(self):
+        job = sch.Job(id="inst:r1:schedule", command="./run.sh live-run", owner="r1")
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            store = mock.Mock()
+            with mock.patch.multiple(sch, STATE=tmp / "state.json",
+                                     LOG=tmp / "scheduler.log",
+                                     STOP=tmp / "STOP", STOP_REAL=tmp / "STOP_REAL"), \
+                 mock.patch.object(sch.subprocess, "run", return_value=mock.Mock(
+                     returncode=0, stdout="ok", stderr="")) as run:
+                sch._execute(job, datetime(2026, 11, 27, 13, 50), 1, store)
+        env = run.call_args.kwargs["env"]
+        self.assertEqual(env["ALGO_JOB_OWNER"], "r1")
+
+
 if __name__ == "__main__":
     unittest.main()

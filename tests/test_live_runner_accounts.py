@@ -228,5 +228,57 @@ class TestAccountIsolation(unittest.TestCase):
                             for n in data["notes"]))
 
 
+class TestPerInstanceRun(unittest.TestCase):
+    """Одно задание планировщика = один робот, общая сводка не перетирается."""
+
+    def setUp(self):
+        self.settings = lc.parse_settings({
+            "accounts": {"A1": {}, "A2": {}},
+            "robots": {"r1": {"account": "A1", "pricing": "signal"},
+                       "r2": {"account": "A2", "pricing": "signal"}},
+        })
+
+    def _run(self, env: dict[str, str]):
+        with mock.patch.dict("os.environ", env), \
+             mock.patch.object(mod, "live_settings_from_store",
+                               return_value=self.settings), \
+             mock.patch.object(mod, "STOP", SimpleNamespace(exists=lambda: False)), \
+             mock.patch.object(mod, "STOP_REAL", SimpleNamespace(exists=lambda: False)), \
+             mock.patch.object(mod, "FinamBroker"), \
+             mock.patch.object(mod, "account_equity", return_value=100_000.0), \
+             mock.patch.object(mod, "collect_signals", return_value=({}, [], [])) as collect, \
+             mock.patch.object(mod, "write_summary"), \
+             mock.patch.object(mod, "sync_live_runtime", return_value=[]):
+            rc = mod.main(["--day", "2026-11-27"])
+        return rc, collect
+
+    def test_owner_from_env_limits_robots(self):
+        rc, collect = self._run({"ALGO_JOB_OWNER": "r2"})
+        self.assertEqual(rc, 0)
+        self.assertEqual(list(collect.call_args.args[1].robots), ["r2"])
+
+    def test_explicit_instance_overrides_env(self):
+        with mock.patch.dict("os.environ", {"ALGO_JOB_OWNER": "r1"}):
+            with mock.patch.object(mod, "live_settings_from_store",
+                                   return_value=self.settings), \
+                 mock.patch.object(mod, "STOP", SimpleNamespace(exists=lambda: False)), \
+                 mock.patch.object(mod, "STOP_REAL", SimpleNamespace(exists=lambda: False)), \
+                 mock.patch.object(mod, "FinamBroker"), \
+                 mock.patch.object(mod, "account_equity", return_value=100_000.0), \
+                 mock.patch.object(mod, "collect_signals",
+                                   return_value=({}, [], [])) as collect, \
+                 mock.patch.object(mod, "write_summary"), \
+                 mock.patch.object(mod, "sync_live_runtime", return_value=[]):
+                rc = mod.main(["--instance", "r2", "--day", "2026-11-27"])
+        self.assertEqual(rc, 0)
+        self.assertEqual(list(collect.call_args.args[1].robots), ["r2"])
+
+    def test_summary_is_separate_for_instance(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(mod, "SUMMARY", Path(tmp) / "live_run.json"):
+                self.assertEqual(mod.summary_path("r1").name, "live_run_r1.json")
+                self.assertEqual(mod.summary_path("").name, "live_run.json")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -299,12 +299,17 @@ def _execute(job: Job, slot: datetime, run_id: int, st: RobotStore) -> None:
     # Плейсхолдеры даты/времени работают и в обычном задании, а не только в
     # catchup: пользователь задаёт `--day {date}` в расписании робота.
     command = format_command(command, slot)
+    # Раннер одного задания обрабатывает только своего робота: иначе параллельные
+    # прогоны строят одинаковые планы и спорят за один client_id (ADR 29.11).
+    env = dict(os.environ)
+    if job.owner and job.owner != "system":
+        env["ALGO_JOB_OWNER"] = str(job.owner)
     last = ""
     for attempt, delay in enumerate(RETRIES, start=1):
         if delay:
             time.sleep(delay)
         try:
-            res = subprocess.run(command, shell=True, cwd=ROOT,
+            res = subprocess.run(command, shell=True, cwd=ROOT, env=env,
                                  timeout=job.timeout, capture_output=True, text=True)
             last = (res.stdout + res.stderr).strip().splitlines()[-3:]
             if res.returncode == 0:
