@@ -1,5 +1,6 @@
 /* Проверяет 7 разделов: меню, вкладки, диалоги, безопасные контролы, правку счёта, deep-link, ошибки JS. */
 import puppeteer from 'puppeteer-core';
+import { writeFileSync } from 'node:fs';
 
 const url = process.argv[2] || 'http://192.168.0.230/ui/';
 const browser = await puppeteer.launch({
@@ -24,7 +25,8 @@ const REQUIRED = [
   ['Сводка и кривая капитала', 'Позиции', 'Аллокация', 'Метрики и статистика'],
   ['Свечи и индикаторы', 'Сделки роботов (журнал заявок)', 'Заявки брокера', 'Денежные потоки',
     'Роботов в бою', 'Сделок в журнале'],
-  ['Описания алгоритмов', 'Шаблоны роботов', 'Дублировать в шаблон'],
+  ['Описания алгоритмов', 'Шаблоны роботов', 'Дублировать в шаблон',
+    'Экспорт JSON', 'Импорт JSON'],
   ['Мои роботы', 'Расписание', 'Дневник', 'Прогон сейчас', 'Переименовать', 'Работают на счетах'],
   ['Счета', 'Брокеры и коннекторы', 'Операции', 'Работают роботы',
     'Портфель против депозита', 'Депозит брокера'],
@@ -400,6 +402,26 @@ if (await clickButton(dialogs, 'Развернуть')) {
   if (!deployDialog) problems.push('библиотека: диалог развёртывания не открылся');
   else if (!await clickButton(dialogs, 'Отмена', deployDialog)) {
     problems.push('библиотека: нет «Отмена» в диалоге развёртывания');
+  }
+}
+// Импорт идей: загружаем валидный файл, смотрим предпросмотр и отменяем —
+// никаких мутаций в Библиотеке и тем более заявок.
+const ideaFile = '/tmp/opencode/library-ideas-check.json';
+writeFileSync(ideaFile, JSON.stringify({
+  format: 'algo-ideas', version: 1, specs: [],
+  templates: [{ id: 'check-idea', spec_id: 'prostushka', name: 'Проверка импорта' }],
+}));
+const fileInput = await dialogs.$('input[type="file"]');
+if (!fileInput) problems.push('библиотека: нет поля импорта JSON');
+else {
+  await fileInput.uploadFile(ideaFile);
+  await new Promise((r) => setTimeout(r, 500));
+  const ideaText = await dialogs.evaluate(() => document.body.innerText || '');
+  if (!ideaText.includes('Импорт идей') || !ideaText.includes('Проверка импорта')) {
+    problems.push('библиотека: предпросмотр импорта не открылся');
+  }
+  if (!await clickButton(dialogs, 'Отмена')) {
+    problems.push('библиотека: нет «Отмена» в диалоге импорта');
   }
 }
 await dialogs.close();

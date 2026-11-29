@@ -1,6 +1,7 @@
 import type {
   Analytics, CashFlowRow, EquityResponse, Health,
-  InstanceEvent, LogItem, ParamVersion, Robot, RobotTemplate, RuntimeState, Spec,
+  InstanceEvent, LibraryBundle, LibraryImportResult, LogItem, ParamVersion, Robot,
+  RobotTemplate, RuntimeState, Spec,
 } from './types';
 
 export class ApiError extends Error {
@@ -66,6 +67,10 @@ export const api = {
   runtime: () => get<RuntimeState[]>('/api/runtime'),
   specs: () => get<Spec[]>('/api/specs'),
   library: () => get<{ specs: Spec[]; templates: RobotTemplate[] }>('/api/library'),
+  exportLibrary: () => get<LibraryBundle>('/api/library/export'),
+  importLibrary: (payload: {
+    bundle: LibraryBundle; mode: 'copy' | 'update'; descriptions: boolean;
+  }) => post<LibraryImportResult>('/api/library/import', payload),
   setSpecDescription: (specId: string, description: string) =>
     patchRequest<Spec>(`/api/specs/${encodeURIComponent(specId)}/description`, { description }),
   createTemplate: (payload: Record<string, unknown>) =>

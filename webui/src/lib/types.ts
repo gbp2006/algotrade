@@ -154,6 +154,21 @@ export interface RobotTemplate {
   deployments?: number;
 }
 
+export interface LibraryBundle {
+  format: string;
+  version: number;
+  exported_at?: string;
+  specs: { id: string; description: string }[];
+  templates: Record<string, unknown>[];
+}
+
+export interface LibraryImportResult {
+  created: RobotTemplate[];
+  updated: RobotTemplate[];
+  descriptions: number;
+  errors: string[];
+}
+
 export interface ParamVersion {
   version: number;
   params_json: string;

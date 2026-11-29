@@ -10,6 +10,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from algo import library_transfer as transfer
 from algo import robot_library as lib, robot_schedule, robot_templates as rt
 from algo.robot_naming import generated_id
 from algo.robot_store import ConflictError, RobotStore, StoreError
@@ -58,6 +59,52 @@ def templates_payload(store: RobotStore) -> list[dict[str, Any]]:
 @router.get("/library")
 def library(store: RobotStore = Depends(get_store)):
     return {"specs": specs_payload(store), "templates": templates_payload(store)}
+
+
+@router.get("/library/export")
+def export_library(store: RobotStore = Depends(get_store)):
+    return transfer.export_bundle(store)
+
+
+@router.post("/library/import")
+def import_library(payload: dict, store: RobotStore = Depends(get_store)):
+    """Загрузить идеи из файла. Инстансы, счета, ключи и заявки не трогаются."""
+    data = payload or {}
+    mode = str(data.get("mode") or "copy")
+    if mode not in ("copy", "update"):
+        raise HTTPException(400, "режим импорта: copy или update")
+    templates, descriptions, errors = transfer.parse_bundle(data.get("bundle"))
+    created: list[dict[str, Any]] = []
+    updated: list[dict[str, Any]] = []
+    exists = lambda tid: store.get_template(tid) is not None
+    for item in templates:
+        tid = item.pop("id")
+        old = store.get_template(tid) if tid else None
+        try:
+            if mode == "copy" or not tid:
+                new_id = generated_id(item["name"], f"{tid or item['spec_id']}-import", exists)
+                data = {**item, "id": new_id}
+                if tid and not data.get("origin_template_id"):
+                    data["origin_template_id"] = tid
+                created.append(store.create_template(data))
+            elif old is None:
+                created.append(store.create_template({**item, "id": tid}))
+            else:
+                updated.append(store.update_template(
+                    tid, item, old["version"], reason="импорт идей"))
+        except (StoreError, ValueError, ConflictError) as exc:
+            errors.append(f"{tid or item['name']}: {exc}")
+    applied = 0
+    if bool(data.get("descriptions", True)):
+        for row in descriptions:
+            try:
+                store.set_algorithm_description(row["id"], row["description"])
+                applied += 1
+            except (StoreError, ValueError) as exc:
+                errors.append(f"{row['id']}: {exc}")
+    ia.invalidate_analytics()
+    return {"created": created, "updated": updated,
+            "descriptions": applied, "errors": errors}
 
 
 @router.patch("/specs/{spec_id}/description")

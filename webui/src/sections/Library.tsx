@@ -1,9 +1,10 @@
 import type { ColumnDef } from '@tanstack/react-table';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useState, type ChangeEvent } from 'react';
 import { api, keys } from '../lib/api';
 import { draftFromTemplate, draftToPayload, emptyDraft, type Draft } from '../lib/libraryForm';
-import type { Robot, RobotTemplate } from '../lib/types';
+import { downloadIdeaFile, parseIdeaFile, type IdeaPreview } from '../lib/libraryTransfer';
+import type { LibraryBundle, Robot, RobotTemplate } from '../lib/types';
 import {
   Card, ConfirmDialog, DataTable, ErrorBox, FormDialog,
   Loading, TabPanel, Tabs,
@@ -19,6 +20,9 @@ export function Library() {
   const [deleteId, setDeleteId] = useState<string | null>(null);
   const [notice, setNotice] = useState('');
   const [specDescription, setSpecDescription] = useState<Record<string, string>>({});
+  const [ideaPreview, setIdeaPreview] = useState<IdeaPreview | null>(null);
+  const [ideaMode, setIdeaMode] = useState<'copy' | 'update'>('copy');
+  const [ideaDescriptions, setIdeaDescriptions] = useState(true);
 
   const library = useQuery({ queryKey: keys.library, queryFn: api.library });
   const accounts = useQuery({ queryKey: keys.accounts, queryFn: api.accounts });
@@ -82,9 +86,48 @@ export function Library() {
     },
   });
 
+  const importIdeas = useMutation({
+    mutationFn: ({ bundle, mode, descriptions }: {
+      bundle: LibraryBundle; mode: 'copy' | 'update'; descriptions: boolean;
+    }) => api.importLibrary({ bundle, mode, descriptions }),
+    onSuccess: (data) => {
+      setIdeaPreview(null);
+      const parts = [`Создано ${data.created.length}, обновлено ${data.updated.length}, `
+        + `описаний ${data.descriptions}`];
+      if (data.errors.length) parts.push(`ошибок: ${data.errors.join('; ')}`);
+      setNotice(parts.join(' · '));
+      refresh();
+    },
+    onError: (error) => setNotice(`Ошибка импорта: ${error.message}`),
+  });
+
   const specs = library.data?.specs ?? [];
   const templates = library.data?.templates ?? [];
   const spec = specs.find((item) => item.id === draft?.spec_id);
+
+  const exportIdeas = async () => {
+    try {
+      const bundle = await api.exportLibrary();
+      downloadIdeaFile(bundle);
+      setNotice(`Выгружено шаблонов: ${bundle.templates.length}`);
+    } catch (error) {
+      setNotice(`Ошибка экспорта: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  };
+
+  const chooseIdeaFile = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    const preview = parseIdeaFile(await file.text(), templates.map((item) => item.id));
+    if (!preview.bundle) {
+      setNotice(`Импорт невозможен: ${preview.errors.join('; ')}`);
+      return;
+    }
+    setIdeaMode('copy');
+    setIdeaDescriptions(true);
+    setIdeaPreview(preview);
+  };
 
   const startFromSpec = (specId: string) => {
     const item = specs.find((s) => s.id === specId);
@@ -243,7 +286,16 @@ export function Library() {
             </div>
             {saveTemplate.error && <ErrorBox error={saveTemplate.error} />}
           </Card>}
-          <Card title="Шаблоны роботов">
+          <Card title="Шаблоны роботов" action={
+            <div className="flex flex-wrap gap-2">
+              <button className="btn" onClick={() => void exportIdeas()}>Экспорт JSON</button>
+              <label className="btn cursor-pointer">
+                Импорт JSON
+                <input type="file" accept="application/json,.json" className="hidden"
+                  onChange={(event) => void chooseIdeaFile(event)} />
+              </label>
+            </div>
+          }>
             <DataTable data={templates} columns={columns} sortable searchable
               storageKey="library" empty="Шаблонов пока нет — создайте его из алгоритма" />
             {clone.error && <ErrorBox error={clone.error} />}
@@ -290,6 +342,40 @@ export function Library() {
       {deleteId && <ConfirmDialog open title="Удалить шаблон?"
         message="Шаблон можно удалить, только если на нём нет развёрнутых роботов."
         onCancel={() => setDeleteId(null)} onConfirm={() => remove.mutate(deleteId)} />}
+
+      {ideaPreview && <FormDialog title="Импорт идей"
+        message="Шаблоны не торгуют: роботы, счета, ключи и заявки не меняются."
+        onCancel={() => setIdeaPreview(null)}
+        onConfirm={() => {
+          if (ideaPreview.bundle) importIdeas.mutate({
+            bundle: ideaPreview.bundle, mode: ideaMode, descriptions: ideaDescriptions,
+          });
+        }}>
+        <label className="text-xs">Если шаблон с таким ID уже есть
+          <select className="input mt-1" value={ideaMode}
+            onChange={(event) => setIdeaMode(event.target.value as 'copy' | 'update')}>
+            <option value="copy">Создать копию с новым ID</option>
+            <option value="update">Обновить шаблон (новая версия)</option>
+          </select>
+        </label>
+        <label className="flex items-center gap-2 text-xs">
+          <input type="checkbox" checked={ideaDescriptions}
+            onChange={(event) => setIdeaDescriptions(event.target.checked)} />
+          Перенести описания алгоритмов ({ideaPreview.descriptions})
+        </label>
+        <div className="max-h-40 overflow-auto text-xs">
+          {ideaPreview.items.map((item, index) => (
+            <div key={`${item.id}-${index}`} className="border-b border-line py-1">
+              {item.name} · {item.specId} · {item.conflict
+                ? <span className="text-warn">ID уже есть</span>
+                : <span className="text-muted">новый</span>}
+            </div>
+          ))}
+        </div>
+        {ideaPreview.errors.length > 0 && <p className="text-[11px] text-warn">
+          Пропущено при разборе: {ideaPreview.errors.join('; ')}
+        </p>}
+      </FormDialog>}
     </div>
   );
 }
