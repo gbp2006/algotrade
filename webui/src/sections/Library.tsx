@@ -155,7 +155,7 @@ export function Library() {
                 return <div key={item.id} className="rounded-lg border border-line bg-elevated p-3">
                   <div className="flex items-center justify-between">
                     <strong>{item.title}</strong>
-                    <button className="btn" onClick={() => startFromSpec(item.id)}>Создать шаблон</button>
+                    <button className="btn" onClick={() => startFromSpec(item.id)}>Дублировать в шаблон</button>
                   </div>
                   <p className="mt-1 text-[11px] text-muted">{item.about}</p>
                   <textarea className="input mt-2" rows={3} value={text}

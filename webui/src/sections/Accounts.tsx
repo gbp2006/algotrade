@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { api, keys } from '../lib/api';
 import { money, time } from '../lib/format';
+import { depositCompare } from '../lib/infoPanels';
 import { activeRobotsForAccount, formatLinks, robotLabel } from '../lib/robotLinks';
 import type { CashFlowRow } from '../lib/types';
 import { useUi } from '../store/ui';
@@ -152,7 +153,21 @@ export function Accounts() {
   if (analytics.isLoading) return <Loading />;
   if (analytics.error) return <ErrorBox error={analytics.error} />;
 
-  const realById = new Map((analytics.data?.real ?? []).map((a) => [a.id, a]));
+  const realAccounts = analytics.data?.real ?? [];
+  const equityValues = realAccounts.map((a) => a.equity)
+    .filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
+  const flowValues = (flows.data?.items ?? []).map((item) => Number(item.amount))
+    .filter((value) => Number.isFinite(value));
+  const positions = realAccounts.flatMap((a) => a.positions ?? []);
+  const pnlValues = positions.map((item) => item.pnl)
+    .filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
+  const compare = depositCompare({
+    equity: equityValues.length ? equityValues.reduce((sum, value) => sum + value, 0) : null,
+    flows: flowValues.length ? flowValues.reduce((sum, value) => sum + value, 0) : null,
+    positions: positions.length,
+    pnl: pnlValues.length ? pnlValues.reduce((sum, value) => sum + value, 0) : null,
+  });
+  const realById = new Map(realAccounts.map((a) => [a.id, a]));
   const rows: AccountRow[] = (accQuery.data ?? []).map((acc) => {
     const id = String(acc.id);
     const real = realById.get(id);
@@ -238,7 +253,17 @@ export function Accounts() {
       {notice && tab !== 'list' && <NoticeBar text={notice} onClose={() => setNotice('')} />}
       <Tabs tabs={tabs} value={tab} onChange={setTab}>
         <TabPanel value="list">
-          <Card title="Добавить счёт">
+          <Card title="Портфель против депозита">
+            <div className="flex flex-wrap gap-x-6 gap-y-2 text-xs">
+              {compare.cells.map((cell) => (
+                <span key={cell.label} className="text-muted">
+                  {cell.label}: <b className="num">{cell.value}</b>
+                </span>
+              ))}
+            </div>
+            <p className="mt-2 text-[11px] text-muted">{compare.note}</p>
+          </Card>
+          <Card title="Добавить счёт" className="mt-4">
             <div className="grid gap-3 md:grid-cols-3">
               <label className="text-xs">ID счёта
                 <input className="input mt-1" value={newId} onChange={(e) => setNewId(e.target.value)}

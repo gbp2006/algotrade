@@ -6,8 +6,9 @@ import {
 } from 'lightweight-charts';
 import { api, keys } from '../lib/api';
 import { money } from '../lib/format';
+import { tradeStrip } from '../lib/infoPanels';
 import { useUi } from '../store/ui';
-import { Badge, Card, ErrorBox, Loading, TabPanel, Tabs } from '../components/ui';
+import { Badge, Card, ErrorBox, Kpi, Loading, TabPanel, Tabs } from '../components/ui';
 
 type Bar = [string, number, number, number, number];
 const periods = ['M1', 'M5', 'M15', 'M30', 'H1', 'D'];
@@ -93,6 +94,9 @@ export function Charts() {
   });
   const orderRows = Array.isArray(liveOrders.data) ? liveOrders.data : [];
   const runtime = useQuery({ queryKey: keys.runtime, queryFn: api.runtime, refetchInterval: 30_000 });
+  const trading = useQuery({
+    queryKey: ['trading-status'], queryFn: api.tradingStatus, refetchInterval: 30_000,
+  });
   const last = candles.data?.at(-1);
 
   const markers = useMemo<SeriesMarker<UTCTimestamp>[]>(() => {
@@ -153,9 +157,23 @@ export function Charts() {
   }, [robots.data, runtime.data]);
 
   const rows = useMemo(() => (flows.data?.items ?? []).slice(0, 50), [flows.data]);
+  const journalAll = Array.isArray(journal.data) ? journal.data : [];
+  const strip = useMemo(() => tradeStrip({
+    tradingEnabled: trading.data ? trading.data.enabled : null,
+    activeRobots: visible.filter((item) => item.status === 'active').length,
+    orders: journalAll.length,
+    positions: (runtime.data ?? []).filter((item) => Number(item.position ?? 0) !== 0).length,
+    fills: journalAll.filter((row) =>
+      String(row.status ?? '').toLowerCase().includes('filled')).length,
+    flows: flows.data?.items?.length ?? 0,
+  }), [trading.data, robots.data, mode, journal.data, runtime.data, flows.data]);
 
   return (
     <div>
+      <div className="mb-3 flex flex-wrap gap-3">
+        {strip.cells.map((cell) => <Kpi key={cell.label} label={cell.label} value={cell.value} />)}
+      </div>
+      <p className="mb-3 text-[11px] text-muted">{strip.sub}</p>
       <div className="flex flex-wrap items-center gap-2">
         <select className="input w-auto" value={tf} onChange={(e) => setTf(e.target.value)}>
           {periods.map((p) => <option key={p} value={p}>{p}</option>)}
