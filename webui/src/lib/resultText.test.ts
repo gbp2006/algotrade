@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { fundActionText, instrumentActionText, instrumentStatsText, stopRealReason } from './resultText';
+import { fundActionText, instrumentActionText, instrumentStatsText } from './resultText';
 
 describe('resultText', () => {
   it('stats instead of raw json', () => {
@@ -36,14 +36,7 @@ describe('resultText', () => {
     expect(fundActionText('rebalance', { ok: true, status: 'sent', symbol: 'FMMM@MISX',
       side: 'buy', qty: 100, price: 14.1234, reason: '' }))
       .toContain('покупка 100 паёв по цене 14,1234');
-    expect(fundActionText('close', { ok: false, reason: 'STOP_REAL установлен' }))
-      .toContain('STOP_REAL');
-  });
-
-  it('shows a single short STOP_REAL reason', () => {
-    expect(stopRealReason('  расхождение позиций\nостаток строк  '))
-      .toBe('расхождение позиций');
-    expect(stopRealReason(null)).toBe('');
-    expect(stopRealReason('x'.repeat(300))).toHaveLength(240);
+    expect(fundActionText('close', { ok: false, reason: 'нет котировки' }))
+      .toContain('нет котировки');
   });
 });

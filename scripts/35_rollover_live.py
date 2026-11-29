@@ -1,8 +1,8 @@
 """Перекладка квартальных позиций через OrderGateway.
 
 Формы уходят на биржу; `--arm` принят для совместимости и ничего не меняет
-(ADR 27.11). STOP_REAL, лок и лимиты действуют так же, как в ежедневном боевом
-раннере.
+(ADR 27.11). Лимиты и идемпотентность действуют так же, как в ежедневном боевом
+раннере; файлового STOP_REAL больше нет (ADR 29.11).
 
 Запуск: ./run.sh rollover [--day YYYY-MM-DD]
 """
@@ -29,7 +29,7 @@ except Exception:
 from algo.broker.execution import Order, OrderGateway, positions_from_response  # noqa: E402
 from algo.broker.finam import FinamBroker  # noqa: E402
 from algo.broker.live_guard import (  # noqa: E402
-    PricingMode, STOP_REAL, account_equity, battle_limits, decision_client_id,
+    PricingMode, account_equity, battle_limits, decision_client_id,
     price_for, quote_age_sec, reconcile_guard,
 )
 from algo.instance_configs import live_settings_from_store  # noqa: E402
@@ -62,8 +62,8 @@ def main(argv: list[str] | None = None) -> int:
 
     # Локи убраны (ADR 27.11): дубли отсекает UNIQUE client_order_id в журнале.
     try:
-        if STOP.exists() or STOP_REAL.exists():
-            print("STOP установлен: перекладка пропущена")
+        if STOP.exists():
+            print("STOP бумаги установлен: перекладка пропущена")
             return 0
         try:
             settings = live_settings_from_store()
@@ -100,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
             # логируем, STOP не выставляем.
             try:
                 issues = reconcile_guard(broker, model, account=acc_id,
-                                         stop=STOP_REAL, enforce=False)
+                                         enforce=False)
                 if issues:
                     notes.append(f"{acc_id}: сверка: {'; '.join(issues)}")
             except Exception as exc:  # noqa: BLE001 — информационно
@@ -152,8 +152,7 @@ def main(argv: list[str] | None = None) -> int:
                         side=leg.side, qty=leg.qty, price=price,
                         multiplier=inst.mult, min_step=inst.tick,
                         order_type=order_type, account=acc_id, pricing="roll")
-                    res = gateway.submit(order, account=acc_id,
-                                         stop=STOP_REAL)
+                    res = gateway.submit(order, account=acc_id)
                     results[res.status] = results.get(res.status, 0) + 1
 
         SUMMARY.parent.mkdir(parents=True, exist_ok=True)

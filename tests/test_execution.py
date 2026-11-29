@@ -44,7 +44,6 @@ class TestGateway(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.journal = Path(self.tmp.name) / "live.csv"
         self.lock = Path(self.tmp.name) / "live.lock"
-        self.stop = Path(self.tmp.name) / "STOP_REAL"
         self.broker = FakeBroker()
         self.gw = ex.OrderGateway(self.broker, journal=self.journal, lock=self.lock)
 
@@ -142,16 +141,6 @@ class TestGateway(unittest.TestCase):
         self.assertEqual(tj.full_response(cid, gw.journal_db)[0]["payload"]["x"],
                          "y" * 400)
 
-    def test_stop_appearing_mid_session_blocks_second_order(self):
-        with mock.patch.dict(os.environ, {"FINAM_ALLOW_TRADING": "1"}):
-            first = self.gw.submit(order(client_id="mid-1"), stop=self.stop)
-            self.stop.write_text("1", encoding="utf-8")
-            second = self.gw.submit(order(client_id="mid-2"), stop=self.stop)
-        self.assertTrue(first.sent)
-        self.assertEqual(second.status, "blocked")
-        self.assertEqual(len(self.broker.calls), 1)
-        self.assertEqual([r["status"] for r in self.gw._rows()], ["sent", "blocked"])
-
     def test_duplicate_client_id_blocks_second_order(self):
         with mock.patch.dict(os.environ, {"FINAM_ALLOW_TRADING": "1"}):
             first = self.gw.submit(order(), account="2102993")
@@ -231,7 +220,6 @@ class TestRetryPolicy(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.journal = Path(self.tmp.name) / "live.csv"
         self.lock = Path(self.tmp.name) / "live.lock"
-        self.stop = Path(self.tmp.name) / "STOP_REAL"
         self.broker = FakeBroker()
         self.gw = ex.OrderGateway(self.broker, journal=self.journal, lock=self.lock)
 
@@ -242,15 +230,6 @@ class TestRetryPolicy(unittest.TestCase):
                                    min_step=0.001))
         self.assertEqual(bad.status, "rejected")
         self.assertTrue(good.sent, good.reason)
-        self.assertEqual(len(self.broker.calls), 1)
-
-    def test_blocked_then_retry_after_stop_cleared(self):
-        self.stop.write_text("1", encoding="utf-8")
-        blocked = self.gw.submit(order(client_id="retry-stop"), stop=self.stop)
-        self.stop.unlink()
-        retried = self.gw.submit(order(client_id="retry-stop"), stop=self.stop)
-        self.assertEqual(blocked.status, "blocked")
-        self.assertTrue(retried.sent, retried.reason)
         self.assertEqual(len(self.broker.calls), 1)
 
     def test_uncertain_still_blocks_retry(self):

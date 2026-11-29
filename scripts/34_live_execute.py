@@ -1,8 +1,9 @@
 """Боевой раннер: заявки уходят по активному заданию робота на счёте LIVE.
 
 Отдельных замков `--arm` и `FINAM_ALLOW_TRADING` больше нет (ADR 27.11):
-управление — СТАРТ/СТОП робота и кнопка «Закрыть всё» в панели. Остаются
-STOP_REAL, лок от двойного прогона (держит панель), лимиты, экспирация и
+управление — СТАРТ/СТОП робота, «Торговля ВКЛ/ВЫКЛ» и «Закрыть всё» в панели.
+Файлового STOP_REAL нет: при неопределённой заявке или расхождении раннер ставит на паузу только
+роботов проблемного счёта (ADR 29.11). Остаются лимиты, экспирация и
 идемпотентность. Ошибка ключа/equity одного счёта пропускает только его.
 `--arm` принят для совместимости со старыми командами заданий и ничего не меняет.
 
@@ -36,9 +37,8 @@ from algo.broker.execution import (  # noqa: E402
 from algo.broker.finam import FinamBroker  # noqa: E402
 from algo.broker.secrets import resolve_secret  # noqa: E402
 from algo.broker.live_guard import (  # noqa: E402
-    STOP_REAL, account_equity, assert_stop_clear, battle_limits,
-    decision_client_id, expiry_allows, parse_pricing, price_for, quote_age_sec,
-    reconcile_guard,
+    account_equity, battle_limits, decision_client_id, expiry_allows,
+    parse_pricing, price_for, quote_age_sec, reconcile_guard,
 )
 from algo import trade_journal as tj  # noqa: E402
 from algo.journal_positions import journal_positions as shared_journal_positions  # noqa: E402
@@ -48,6 +48,7 @@ from algo.instruments import DEFAULT, INSTRUMENTS  # noqa: E402
 from algo.live_config import SettingsError  # noqa: E402
 from algo.live_signal import collect as collect_signals  # noqa: E402
 from algo.robot_store import RobotStore  # noqa: E402
+from algo import robot_trade  # noqa: E402
 
 PAPER = ROOT / "results" / "paper.csv"
 LIVE = ROOT / "results" / "live.csv"
@@ -148,6 +149,25 @@ def sync_live_runtime(store, updates: list[dict]) -> list[str]:
     return notes
 
 
+def auto_pause_account(store: RobotStore, account: str, reason: str,
+                       notes: list[str]) -> None:
+    """Авария счёта: пауза его торговых роботов, чужие счета и фонд не трогаем.
+
+    Файлового STOP нет: причина видна в events робота и в сводке прогона,
+    снять паузу пользователь может обычным «Старт» после сверки (ADR 29.11).
+    """
+    try:
+        for inst in store.list_instances(mode="live", status="active"):
+            if str(inst.get("account") or "") != str(account):
+                continue
+            if str(inst.get("spec_id") or "") == "money_market":
+                continue  # продажа паёв уменьшает риск — её не выключаем
+            robot_trade.stop(store, str(inst["id"]), reason=reason, actor="runner")
+            notes.append(f"{inst['id']}: авто-пауза — {reason}")
+    except Exception as exc:  # noqa: BLE001 — авария не должна ронять прогон
+        notes.append(f"{account}: авто-пауза недоступна ({type(exc).__name__})")
+
+
 def tick_for(symbol: str) -> float:
     for inst in INSTRUMENTS.values():
         if inst.symbol == symbol:
@@ -163,8 +183,8 @@ def mult_for(symbol: str) -> float:
 
 
 def write_summary(day, args, counts, settings, plans, notes, fills,
-                  path: Path | None = None) -> None:
-    """Сводка прогона пишется и при досрочном STOP — панель не должна видеть старый JSON."""
+                  path: Path | None = None, paused: list[str] | None = None) -> None:
+    """Сводка прогона пишется и при аварии — панель не видит старый JSON."""
     target = path or summary_path(str(getattr(args, "instance", "") or ""))
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text(json.dumps({
@@ -172,6 +192,7 @@ def write_summary(day, args, counts, settings, plans, notes, fills,
         "counts": counts,
         "robots": sorted(settings.robots),
         "accounts": sorted({acc for acc, _ in plans}),
+        "paused": paused or [],
         "fills": fills,
         "notes": notes[:40],
     }, ensure_ascii=False, indent=1), encoding="utf-8")
@@ -187,10 +208,11 @@ def main(argv: list[str] | None = None) -> int:
                     help="id робота своего задания (по умолчанию ALGO_JOB_OWNER)")
     args = ap.parse_args(argv)
 
-    # Локов больше нет (ADR 27.11): повторный прогон ловит client_id в журнале.
+    # Локов и файлового STOP больше нет: повторный прогон ловит client_id
+    # в журнале, а авария ставит робота на паузу (ADR 27.11/29.11).
     try:
-        if STOP.exists() or STOP_REAL.exists():
-            print("STOP установлен: заявки не отправляются")
+        if STOP.exists():
+            print("STOP бумаги установлен: заявки не отправляются")
             return 0
         try:
             settings = live_settings_from_store()
@@ -221,7 +243,7 @@ def main(argv: list[str] | None = None) -> int:
         paper_signals: dict[str, dict] = {}
         decisions: dict[tuple[str, str], str] = {}
         runtime_updates: list[dict] = []
-        aborted = False  # STOP посреди прогона: сводка всё равно пишется
+        paused_accounts: list[str] = []
 
         #_signal: бой сам считает сигнал по свежим барам и пишет его в свой журнал;
         # paper.csv больше не участвует в отправке заявок (ADR 27.11).
@@ -268,20 +290,21 @@ def main(argv: list[str] | None = None) -> int:
                     print(f"{acc_id}: повторная сверка недоступна — {exc}")
             if uncertain:
                 note = f"{acc_id}: {uncertain} неопределённых заявок — ручная сверка"
-                STOP_REAL.write_text(note + "\n", encoding="utf-8")
                 notes.append(note)
                 print(note)
-                aborted = True
-                break
+                auto_pause_account(RobotStore(), acc_id, note, notes)
+                paused_accounts.append(acc_id)
+                continue
             try:
                 issues = reconcile_guard(
-                    broker, model, account=acc_id, stop=STOP_REAL, enforce=True)
-            except Exception as exc:  # noqa: BLE001 — расхождение = STOP, не торгуем
+                    broker, model, account=acc_id, enforce=True)
+            except Exception as exc:  # noqa: BLE001 — расхождение: пауза только этого счёта
                 note = f"{acc_id}: сверка не прошла — {exc}"
                 notes.append(note)
                 print(note)
-                aborted = True
-                break
+                auto_pause_account(RobotStore(), acc_id, note, notes)
+                paused_accounts.append(acc_id)
+                continue
             if issues:
                 notes.append(f"{acc_id}: сверка: {'; '.join(issues)}")
 
@@ -346,17 +369,7 @@ def main(argv: list[str] | None = None) -> int:
                                 )
 
                 if order is not None and not status:
-                    try:
-                        assert_stop_clear(STOP_REAL)
-                    except ExecutionError as exc:
-                        note = (f"{acc_id}/{sym}: STOP_REAL посреди прогона — "
-                                f"заявка не отправлена: {exc}")
-                        notes.append(note)
-                        print(note)
-                        aborted = True
-                        break
-                    result = gateway.submit(order, account=acc_id,
-                                            stop=STOP_REAL)
+                    result = gateway.submit(order, account=acc_id)
                     status, reason = result.status, result.reason
                     if result.sent and result.client_order_id:
                         paper_signals[result.client_order_id] = {
@@ -376,9 +389,6 @@ def main(argv: list[str] | None = None) -> int:
                     decisions[(acc_id, sym)] += f": {reason}"
                 if reason or note:
                     notes.append(f"{acc_id}/{sym}: {reason or note}")
-            if aborted:
-                break
-
             # Заявка может исполниться за секунды: дописать filled/partial в журнал.
             # Делаем после reconcile — иначе модель position из sent-заявок
             # перестанет совпадать с брокером и сверка поставит STOP.
@@ -429,11 +439,12 @@ def main(argv: list[str] | None = None) -> int:
                     })
 
         notes.extend(sync_live_runtime(RobotStore(), runtime_updates))
-        write_summary(day, args, counts, settings, plans, notes, fills)
+        write_summary(day, args, counts, settings, plans, notes, fills,
+                      paused=paused_accounts)
         print(f"live {day} [{owner_id or 'все'}]: {sum(counts.values())} решений, "
               f"статусы {counts}, реальные заявки"
-              f"{'; STOP — сводка записана' if aborted else ''}")
-        return 2 if aborted else 0
+              f"{'; авто-пауза: ' + ', '.join(paused_accounts) if paused_accounts else ''}")
+        return 0
     finally:
         pass  # лок прогона держит панель; дубли заявок отсекает журнал по статусу
 

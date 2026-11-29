@@ -39,7 +39,6 @@ STATE = ROOT / "results" / "scheduler_state.json"
 LOG = ROOT / "results" / "scheduler.log"
 LOCK = ROOT / "results" / "scheduler.lock"
 STOP = ROOT / "results" / "STOP"
-STOP_REAL = ROOT / "results" / "STOP_REAL"
 MSK = timezone(timedelta(hours=3))
 
 MAX_WORKERS = 4
@@ -289,7 +288,7 @@ def format_command(command: str, slot: datetime) -> str:
 
 
 def _execute(job: Job, slot: datetime, run_id: int, st: RobotStore) -> None:
-    if job.stop_aware and (STOP.exists() or STOP_REAL.exists()):
+    if job.stop_aware and STOP.exists():
         _log(f"SKIP {job.id}: STOP")
         st.finish_run(run_id, "skipped", "STOP-флаг")
         return

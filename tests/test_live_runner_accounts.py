@@ -73,8 +73,6 @@ class TestAccountIsolation(unittest.TestCase):
             summary = Path(tmp) / "live_run.json"
             patches = (
                 mock.patch.object(mod, "STOP", stopped),
-                mock.patch.object(mod, "STOP_REAL", stopped),
-                mock.patch.object(mod, "assert_stop_clear", lambda stop=None: None),
                 mock.patch.object(mod, "live_settings_from_store", return_value=settings),
                 mock.patch.object(mod, "collect_signals", return_value=(plans, [], [])),
                 mock.patch.object(mod, "FinamBroker", BrokerFactory),
@@ -101,8 +99,8 @@ class TestAccountIsolation(unittest.TestCase):
         self.assertEqual(FakeGateway.seen, ["A2"])  # первый счёт пропущен
         self.assertTrue(any("ключ счёта недоступен" in n for n in data["notes"]))
 
-    def test_stop_midrun_writes_summary_and_aborts(self):
-        """STOP, выставленный между заявками, не должен оставлять старый live_run.json."""
+    def test_uncertain_pauses_only_its_account(self):
+        """Неопределённая заявка: пауза счёта A2, сводка свежая, заявок нет."""
         settings = lc.parse_settings({
             "defaults": {"pricing": "signal"},
             "accounts": {"A2": {}},
@@ -114,29 +112,24 @@ class TestAccountIsolation(unittest.TestCase):
         plans = {("A2", ""): {"CNYRUBF@RTSX": dict(plan)}}
         FakeGateway.seen = []
         stopped = SimpleNamespace(exists=lambda: False)
-
-        def stop_mid_run(stop=None):
-            raise ex.ExecutionError("боевой STOP установлен")
+        pause = mock.Mock()
 
         with tempfile.TemporaryDirectory() as tmp:
             summary = Path(tmp) / "live_run.json"
             patches = (
                 mock.patch.object(mod, "STOP", stopped),
-                mock.patch.object(mod, "STOP_REAL", stopped),
-                mock.patch.object(mod, "assert_stop_clear", side_effect=stop_mid_run),
                 mock.patch.object(mod, "live_settings_from_store", return_value=settings),
                 mock.patch.object(mod, "collect_signals", return_value=(plans, [], [])),
                 mock.patch.object(mod, "FinamBroker", BrokerFactory),
                 mock.patch.object(mod, "account_equity", return_value=200_000.0),
-                mock.patch.object(mod, "journal_positions", return_value=({}, 0)),
-                mock.patch.object(mod, "reconcile_guard", return_value=[]),
+                mock.patch.object(mod, "journal_positions", return_value=({}, 2)),
+                mock.patch.object(mod, "auto_pause_account", pause),
                 mock.patch.object(mod, "broker_positions", return_value={}),
                 mock.patch.object(mod, "expiry_ok", return_value=True),
                 mock.patch.object(mod.tj, "refresh_executions",
                                   return_value={"updated": 0, "checked": 0, "details": {}}),
                 mock.patch.object(mod, "sync_live_runtime", return_value=[]),
-                mock.patch.object(mod, "RobotStore",
-                                  return_value=SimpleNamespace()),
+                mock.patch.object(mod, "RobotStore", return_value=SimpleNamespace()),
                 mock.patch.object(mod, "OrderGateway", FakeGateway),
                 mock.patch.object(mod, "SUMMARY", summary),
             )
@@ -146,9 +139,11 @@ class TestAccountIsolation(unittest.TestCase):
                 rc = mod.main([])
             data = json.loads(summary.read_text(encoding="utf-8"))
 
-        self.assertEqual(rc, 2)
+        self.assertEqual(rc, 0)
         self.assertEqual(FakeGateway.seen, [])  # заявка не ушла
-        self.assertTrue(any("STOP_REAL посреди прогона" in n for n in data["notes"]))
+        pause.assert_called_once()
+        self.assertEqual(pause.call_args.args[1], "A2")
+        self.assertEqual(data["paused"], ["A2"])
 
     def test_partial_fill_is_caught_up_with_new_client_id(self):
         """После partial следующий прогон отправляет только разницу до target."""
@@ -184,8 +179,6 @@ class TestAccountIsolation(unittest.TestCase):
             summary = Path(tmp) / "live_run.json"
             patches = (
                 mock.patch.object(mod, "STOP", stopped),
-                mock.patch.object(mod, "STOP_REAL", stopped),
-                mock.patch.object(mod, "assert_stop_clear", lambda stop=None: None),
                 mock.patch.object(mod, "live_settings_from_store", return_value=settings),
                 mock.patch.object(mod, "collect_signals", return_value=(plans, [], [])),
                 mock.patch.object(mod, "FinamBroker", FillBroker),
@@ -243,7 +236,6 @@ class TestPerInstanceRun(unittest.TestCase):
              mock.patch.object(mod, "live_settings_from_store",
                                return_value=self.settings), \
              mock.patch.object(mod, "STOP", SimpleNamespace(exists=lambda: False)), \
-             mock.patch.object(mod, "STOP_REAL", SimpleNamespace(exists=lambda: False)), \
              mock.patch.object(mod, "FinamBroker"), \
              mock.patch.object(mod, "account_equity", return_value=100_000.0), \
              mock.patch.object(mod, "collect_signals", return_value=({}, [], [])) as collect, \
@@ -262,8 +254,7 @@ class TestPerInstanceRun(unittest.TestCase):
             with mock.patch.object(mod, "live_settings_from_store",
                                    return_value=self.settings), \
                  mock.patch.object(mod, "STOP", SimpleNamespace(exists=lambda: False)), \
-                 mock.patch.object(mod, "STOP_REAL", SimpleNamespace(exists=lambda: False)), \
-                 mock.patch.object(mod, "FinamBroker"), \
+                     mock.patch.object(mod, "FinamBroker"), \
                  mock.patch.object(mod, "account_equity", return_value=100_000.0), \
                  mock.patch.object(mod, "collect_signals",
                                    return_value=({}, [], [])) as collect, \

@@ -39,7 +39,6 @@ PAPER = ROOT / "results" / "paper.csv"
 HEALTH = ROOT / "results" / "health.json"
 ROLLOVER = ROOT / "results" / "rollover_run.json"
 STOP = ROOT / "results" / "STOP"
-STOP_REAL = ROOT / "results" / "STOP_REAL"
 LIVE_RUN_LOCK = ROOT / "results" / "live_run.lock"
 router = APIRouter(prefix="/api", tags=["instances"])
 _default_store = RobotStore()
@@ -699,8 +698,6 @@ def _live_run_guard():
 
 def _live_run_view(payload: dict) -> dict:
     """Ручной прогон боевого контура: заявки уходят сразу."""
-    if STOP_REAL.exists():
-        raise HTTPException(400, "установлен STOP_REAL — снимите перед запуском")
     day = str(payload.get("day") or date.today().isoformat())
     cmd = [sys.executable, str(ROOT / "scripts" / "34_live_execute.py"),
            "--day", day]
@@ -779,17 +776,6 @@ def live_orders_view(limit: int = 60) -> list[dict]:
     return list(reversed(rows[-limit:]))
 
 
-def stop_real_note(path: Path = STOP_REAL) -> str:
-    """Причина STOP_REAL из файла-флага: одна короткая строка для панели."""
-    if not path.exists():
-        return ""
-    try:
-        lines = path.read_text(encoding="utf-8").strip().splitlines()
-    except OSError:
-        return ""
-    return lines[0][:240] if lines else ""
-
-
 def live_state_view() -> dict:
     days: set[str] = set()
     if PAPER.exists():
@@ -800,8 +786,6 @@ def live_state_view() -> dict:
         "routing": "только счета LIVE; виртуальные не торгуют",
         "live_trading_enabled": bool((live_control.status() or {}).get("enabled")),
         "stop_paper": STOP.exists(),
-        "stop_real": STOP_REAL.exists(),
-        "stop_real_note": stop_real_note(STOP_REAL),
         "paper_days": len(days),
         "health": _json_file(HEALTH),
         "rollover": _json_file(ROLLOVER),
@@ -816,22 +800,6 @@ def live_orders(limit: int = 60):
 @router.get("/live-state")
 def live_state():
     return live_state_view()
-
-
-def stop_real_view(action: str) -> dict:
-    if action == "set":
-        STOP_REAL.parent.mkdir(parents=True, exist_ok=True)
-        STOP_REAL.write_text("установлен из панели\n", encoding="utf-8")
-    elif action == "clear":
-        STOP_REAL.unlink(missing_ok=True)
-    else:
-        raise HTTPException(400, "action: set | clear")
-    return {"stop_real": STOP_REAL.exists()}
-
-
-@router.post("/stop-real")
-def stop_real(payload: dict):
-    return stop_real_view(str(payload.get("action", "")).lower())
 
 
 # ---------- планировщик ----------

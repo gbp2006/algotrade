@@ -145,22 +145,15 @@ class OrderGateway:
             return f"номинал {notional:.0f} выше лимита {lim.max_notional:.0f}"
         return ""
 
-    def submit(self, order: Order, account: str | None = None,
-               stop: Path | None = None) -> Result:
+    def submit(self, order: Order, account: str | None = None) -> Result:
         """Отправить заявку после всех предохранителей.
 
         Разрешение на заявку определяется маршрутизацией счёта (только LIVE),
-        активным роботом и включённым заданием; отдельного env-флага больше нет
-        (ADR 27.11). Отказ пишется в журнал со статусом `blocked`, `rejected`
-        или `duplicate`, но заявка никуда не уходит.
-
-        `stop` — путь к боевому STOP-флагу; проверяется перед КАЖДОЙ заявкой,
-        а не только в начале прогона (флаг может появиться mid-session).
+        активным роботом и включённым заданием; отдельного env-флага и файлового
+        STOP-флага больше нет (ADR 27.11/29.11). Отказ пишется в журнал со
+        статусом `rejected` или `duplicate`, но заявка никуда не уходит.
         """
         cid = client_order_id(order.client_id)
-        if stop is not None and stop.exists():
-            return self._write(order, Result("blocked", f"STOP: {stop.name}",
-                                             client_order_id=cid))
 
         try:
             duplicate = tj.exists_active(cid, self.journal_db)

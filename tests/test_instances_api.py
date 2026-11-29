@@ -352,7 +352,7 @@ class TestApiViews(unittest.TestCase):
         bad = api.backtest_preview_view({"spec_id": "unknown"})
         self.assertFalse(bad["ok"])
 
-    def test_live_views_and_stop(self):
+    def test_live_views(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             live = root / "live.csv"
@@ -361,25 +361,15 @@ class TestApiViews(unittest.TestCase):
                 "multiplier,status,reason,response,account,pricing,order_type\n"
                 "2026-11-23T13:57:22,p-base:1,abc,42,p-base,CNYRUBF@RTSX,buy,32,"
                 "12.3,1000,sent,,{},A1,marketable,limit\n", encoding="utf-8")
-            stop_real = root / "STOP_REAL"
             with mock.patch.multiple(
                     api, LIVE=live, PAPER=root / "paper.csv",
                     HEALTH=root / "health.json",
-                    ROLLOVER=root / "rollover.json", STOP=root / "STOP",
-                    STOP_REAL=stop_real):
+                    ROLLOVER=root / "rollover.json", STOP=root / "STOP"):
                 orders = api.live_orders_view()
                 self.assertEqual(len(orders), 1)
                 self.assertEqual(orders[0]["config"], "p-base")
                 state = api.live_state_view()
-                self.assertFalse(state["stop_real"])
-                api.stop_real_view("set")
-                self.assertTrue(api.live_state_view()["stop_real"])
-                stop_real.write_text("расхождение позиций: CNY 2 против 1\n", encoding="utf-8")
-                self.assertEqual(api.live_state_view()["stop_real_note"],
-                                 "расхождение позиций: CNY 2 против 1")
-                api.stop_real_view("clear")
-                self.assertFalse(api.live_state_view()["stop_real"])
-                self.assertEqual(api.live_state_view()["stop_real_note"], "")
+                self.assertIn("live_trading_enabled", state)
 
 
 class TestPanelSafety(unittest.TestCase):

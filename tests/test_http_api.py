@@ -63,7 +63,6 @@ class TestHTTPApi(unittest.TestCase):
             mock.patch.object(api, "LIVE", d / "live.csv"),
             mock.patch.object(api, "HEALTH", d / "health.json"),
             mock.patch.object(api, "STOP", d / "STOP"),
-            mock.patch.object(api, "STOP_REAL", d / "STOP_REAL"),
             mock.patch.object(web_app, "ALERTS", d / "alerts_seen.json"),
             mock.patch.object(web_app, "HEALTH", d / "health.json"),
         ]
@@ -152,7 +151,7 @@ class TestHTTPApi(unittest.TestCase):
     def test_trading_status_endpoint(self):
         status, data = request(web_app.app, "GET", "/api/trading/status")
         self.assertEqual(status, 200)
-        for key in ("enabled", "stop_real", "next_run", "mode"):
+        for key in ("enabled", "next_run", "mode"):
             self.assertIn(key, data)
 
     def test_ui_assets_are_served(self):
@@ -169,21 +168,8 @@ class TestHTTPApi(unittest.TestCase):
     def test_live_state(self):
         status, data = request(web_app.app, "GET", "/api/live-state")
         self.assertEqual(status, 200)
-        for key in ("paper_days", "stop_real", "stop_real_note",
-                    "routing", "live_trading_enabled"):
+        for key in ("paper_days", "routing", "live_trading_enabled"):
             self.assertIn(key, data)
-
-    def test_health_exposes_stop_real(self):
-        web_app.HEALTH.write_text(json.dumps({
-            "ok": True, "checked": "2026-11-28 13:00:00", "stop_real": True,
-        }), encoding="utf-8")
-        status, data = request(web_app.app, "GET", "/api/health")
-        self.assertEqual(status, 200)
-        self.assertTrue(data["stop_real"])
-
-    def test_stop_real_bad_action(self):
-        status, data = request(web_app.app, "POST", "/api/stop-real", {"action": "boom"})
-        self.assertEqual(status, 400)
 
     def test_create_and_delete_instance_over_http(self):
         status, created = request(web_app.app, "POST", "/api/instances", {

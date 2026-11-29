@@ -43,12 +43,14 @@ def start(store: RobotStore, iid: str) -> dict[str, Any]:
     }
 
 
-def stop(store: RobotStore, iid: str) -> dict[str, Any]:
+def stop(store: RobotStore, iid: str, *, reason: str = "стоп торговли из панели",
+         actor: str = "panel") -> dict[str, Any]:
+    """Стоп робота; reason/actor нужны и для авто-паузы после аварии в раннере."""
     inst = store.get_instance(iid)
     if inst is None:
         raise ValueError(f"нет робота {iid}")
     if inst["status"] == "active":
-        store.set_status(iid, "paused", "стоп торговли из панели")
+        store.set_status(iid, "paused", reason, actor=actor)
 
     jobs = []
     for job in store.list_jobs(owner=iid):

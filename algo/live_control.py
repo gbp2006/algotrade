@@ -16,7 +16,6 @@ from .robot_store import RobotStore
 
 ROOT = Path(__file__).resolve().parent.parent
 AUDIT_LOG = ROOT / "results" / "trading_toggle.jsonl"
-STOP_REAL = ROOT / "results" / "STOP_REAL"
 MSK = timezone(timedelta(hours=3))
 
 
@@ -82,7 +81,6 @@ def status(store: RobotStore | None = None) -> dict:
         "timer_installed": bool(jobs),
         "enabled": bool(enabled),
         "next_run": times[0] if times else None,
-        "stop_real": STOP_REAL.exists(),
         "mode": "robots",
         "scheduled": len(jobs),
         "live_robots": len(_live_ids(st)),
@@ -96,8 +94,6 @@ def enable(store: RobotStore) -> dict:
     check_live_accounts(store)
     if not store.list_accounts():
         raise LiveControlError("нет счетов — включать нечего")
-    if STOP_REAL.exists():
-        raise LiveControlError("установлен STOP_REAL — снимите перед включением")
     jobs = _jobs(store)
     if not jobs:
         raise LiveControlError("у активных живых роботов нет заданий inst:schedule")

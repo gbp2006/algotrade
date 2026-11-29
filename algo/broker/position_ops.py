@@ -4,13 +4,12 @@
 ``client_id``, журнал в SQLite и зеркало в CSV. Закрытие и ребаланс фонда
 отправляют заявки сразу (ADR 27.11): счёт LIVE + лимиты/идемпотентность.
 
-STOP_REAL задерживает только заявки на ОТКРЫТИЕ: закрытие позиции уменьшает
-риск, поэтому при выставленном STOP разрешено (иначе аварийный тормоз мешает
-аварийному же закрытию). Лимиты входа тоже не применяются к закрытию.
+Закрытие позиции уменьшает риск: лимиты входа к нему не применяются. Файлового
+STOP-флага больше нет (ADR 29.11), поэтому закрытие доступно всегда.
 
 ``close_all(store, account_id)`` смотрит на позиции брокера одного счёта — того,
-на котором нажата кнопка, — а не на список активных роботов: после «Стоп всех»
-робот уже не активен, а позиция осталась и её всё равно надо закрыть. Чужие
+на котором нажата кнопка, — а не на список активных роботов: после «Стоп» у
+робота он уже не активен, а позиция осталась и её всё равно надо закрыть. Чужие
 счета не трогаются, паи фонда денежного рынка не трогаются.
 
 Логика денежного рынка повторяет OsEngine ``TmonRebalancer``: режимы
@@ -29,9 +28,8 @@ from .. import trade_journal as tj
 from ..instruments import DEFAULT, INSTRUMENTS
 from .execution import Limits, Order, OrderGateway, positions_from_response
 from .finam import FinamBroker
-from .live_guard import (STOP_REAL, account_equity, battle_limits,
-                         decision_client_id, parse_pricing, price_for,
-                         quote_age_sec)
+from .live_guard import (account_equity, battle_limits, decision_client_id,
+                         parse_pricing, price_for, quote_age_sec)
 from .secrets import resolve_secret
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -183,7 +181,7 @@ def _send_close(ctx: dict[str, Any], symbol: str, qty: int,
     )
     base = limits or _default_limits(ctx)
     result = _gateway(ctx, _close_limits(base, qty, price, mult)).submit(
-        order, account=acc_id, stop=None)
+        order, account=acc_id)
     if result.sent and ctx.get("store") is not None:
         ctx["store"].set_runtime(owner,
                                  {"symbol": symbol, "position": 0,
@@ -240,9 +238,9 @@ def close_all(store: Any, account_id: str) -> dict[str, Any]:
     """Закрыть позиции ОДНОГО счёта по данным брокера.
 
     Граница — счёт, на котором нажата кнопка: чужие счета не трогаются.
-    Не зависит от статусов роботов: после «Стоп всех» или архивации позиция
+    Не зависит от статусов роботов: после «Стоп» у робота или архивации позиция
     остаётся на счёте и должна закрываться. Паи фонда денежного рынка не
-    трогаются. STOP_REAL не мешает закрытию — это уменьшение риска.
+    трогаются.
     """
     result: dict[str, Any] = {"ok": True, "account": str(account_id),
                               "closed": 0, "items": [], "skipped": [], "errors": []}
@@ -327,8 +325,6 @@ def mm_rebalance(store: Any, iid: str, *,
     if volume <= 0:
         return {"ok": True, "skipped": True, "reason": "не хватает до цены пая",
                 "symbol": symbol}
-    if STOP_REAL.exists():
-        raise OpError("STOP_REAL установлен")
     now = dt.datetime.now().strftime("%H%M%S")
     order = Order(
         client_id=decision_client_id("mm:" + ctx["inst"]["id"],
@@ -339,7 +335,7 @@ def mm_rebalance(store: Any, iid: str, *,
     )
     result = _gateway(ctx, mm_limits(ctx, cash=balance,
                                      price=quote.ask)).submit(
-        order, account=ctx["acc_id"], stop=STOP_REAL)
+        order, account=ctx["acc_id"])
     return {"ok": result.status == "sent", "status": result.status,
             "reason": result.reason, "symbol": symbol, "qty": volume,
             "side": "buy", "price": quote.ask, "free_cash": free,

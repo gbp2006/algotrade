@@ -31,7 +31,7 @@ def journal_positions(account: str,
             if status == "uncertain":
                 uncertain += 1
             # sent-заявки становятся filled: они всё ещё входят в модель,
-            # иначе следующая сверка поставит ложный STOP_REAL.
+            # иначе следующая сверка вызовет ложную авто-паузу.
             if status not in ("sent", "filled", "partial") or not r.get("symbol"):
                 continue
             qty = int(float(r.get("qty") or 0))

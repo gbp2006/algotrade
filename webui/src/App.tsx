@@ -3,7 +3,6 @@ import { useEffect, useState } from 'react';
 import { api, keys } from './lib/api';
 import { hydrate, offline, offlineRead } from './lib/offline';
 import { money } from './lib/format';
-import { stopRealReason } from './lib/resultText';
 import type { Section } from './lib/types';
 import { useUi } from './store/ui';
 import { ConfirmDialog } from './components/ui';
@@ -55,16 +54,10 @@ export function App() {
     return () => window.removeEventListener('popstate', sync);
   }, []);
   const queryClient = useQueryClient();
-  const [confirmStop, setConfirmStop] = useState(false);
   const [confirmTrading, setConfirmTrading] = useState<boolean | null>(null);
-  const [confirmClearStop, setConfirmClearStop] = useState(false);
   const [offlineCount, setOfflineCount] = useState(0);
   const health = useQuery({ queryKey: keys.health, queryFn: api.health, refetchInterval: 60_000 });
   const analytics = useQuery({ queryKey: keys.analytics, queryFn: api.analytics, refetchInterval: 30_000 });
-  const stopAll = useMutation({
-    mutationFn: api.stopAll,
-    onSuccess: () => void queryClient.invalidateQueries(),
-  });
   const trading = useQuery({
     queryKey: ['trading-status'], queryFn: api.tradingStatus, refetchInterval: 30_000,
   });
@@ -72,18 +65,6 @@ export function App() {
     mutationFn: (enabled: boolean) => api.tradingToggle(enabled),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['trading-status'] }),
   });
-  // Причина STOP_REAL нужна только в диалоге снятия — лишний опрос не держим.
-  const liveState = useQuery({
-    queryKey: ['live-state-header'], queryFn: api.liveState, enabled: confirmClearStop,
-  });
-  const clearStop = useMutation({
-    mutationFn: () => api.stopReal('clear'),
-    onSuccess: () => {
-      void queryClient.invalidateQueries();
-      setConfirmClearStop(false);
-    },
-  });
-
   useEffect(() => {
     const data = analytics.data;
     if (!data) return;
@@ -167,10 +148,6 @@ export function App() {
           <span className="text-[10px] text-muted">
             {trading.data?.next_run ? `след. ${trading.data.next_run}` : 'расписание не задано'}
           </span>
-          <button type="button" className="btn-danger" onClick={() => setConfirmStop(true)}>Стоп всех</button>
-          {Boolean(health.data?.stop_real) && (
-            <button type="button" className="btn" onClick={() => setConfirmClearStop(true)}>Снять STOP</button>
-          )}
         </header>
         <div className="p-5"><Account /></div>
       </main>
@@ -185,22 +162,6 @@ export function App() {
           if (confirmTrading !== null) toggleTrading.mutate(confirmTrading);
           setConfirmTrading(null);
         }}
-      />
-      <ConfirmDialog
-        open={confirmStop}
-        title="Остановить всех роботов"
-        message="Будет выставлен общий STOP-флаг. Текущие позиции останутся у брокера, новые входы прекратятся."
-        onCancel={() => setConfirmStop(false)}
-        onConfirm={() => { stopAll.mutate(); setConfirmStop(false); }}
-      />
-      <ConfirmDialog
-        open={confirmClearStop}
-        title="Снять STOP боя"
-        message={`STOP_REAL будет снят — новые входы боевых роботов снова разрешены.`
-          + `${stopRealReason(liveState.data?.stop_real_note)
-            ? ` Причина установки: ${stopRealReason(liveState.data?.stop_real_note)}.` : ''}`}
-        onCancel={() => setConfirmClearStop(false)}
-        onConfirm={() => clearStop.mutate()}
       />
     </div>
   );

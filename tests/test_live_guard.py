@@ -2,13 +2,9 @@
 
 from __future__ import annotations
 
-import os
 import sys
-import tempfile
 import unittest
-from dataclasses import replace
 from pathlib import Path
-from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -70,59 +66,20 @@ class TestClientId(unittest.TestCase):
         self.assertLessEqual(len(ex.client_order_id(a)), 20)
 
 
-class TestStop(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.stop = Path(self.tmp.name) / "STOP_REAL"
-
-    def test_clear_then_raises(self):
-        lg.assert_stop_clear(self.stop)
-        self.stop.write_text("x", encoding="utf-8")
-        with self.assertRaises(ex.ExecutionError):
-            lg.assert_stop_clear(self.stop)
-
-    def test_gateway_blocks_per_order(self):
-        broker = FakeBroker()
-        journal = Path(self.tmp.name) / "live.csv"
-        lock = Path(self.tmp.name) / "live.lock"
-        gw = ex.OrderGateway(broker, limits=lg.battle_limits(200_000).as_limits(),
-                             journal=journal, lock=lock)
-        order = ex.Order(client_id="p-base:2026-11-23:13:55:buy:0", config="p-base",
-                         symbol="CNYRUBF@RTSX", side="buy", qty=32, price=12.29,
-                         multiplier=1000.0)
-        self.stop.write_text("x", encoding="utf-8")
-        with mock.patch.dict(os.environ, {"FINAM_ALLOW_TRADING": "1"}):
-            res = gw.submit(order, stop=self.stop)
-        self.assertEqual(res.status, "blocked")
-        self.assertEqual(broker.calls, [])
-
-
 class TestReconcileGuard(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.stop = Path(self.tmp.name) / "STOP_REAL"
-
     def test_match(self):
         broker = FakeBroker([{"symbol": "CNYRUBF@RTSX", "quantity": 32}])
-        issues = lg.reconcile_guard(broker, {"CNYRUBF@RTSX": 32}, stop=self.stop)
-        self.assertEqual(issues, [])
-        self.assertFalse(self.stop.exists())
+        self.assertEqual(lg.reconcile_guard(broker, {"CNYRUBF@RTSX": 32}), [])
 
-    def test_mismatch_sets_stop(self):
+    def test_mismatch_raises_for_runner_to_pause_account(self):
         broker = FakeBroker([{"symbol": "CNYRUBF@RTSX", "quantity": 0}])
         with self.assertRaises(ex.ExecutionError):
-            lg.reconcile_guard(broker, {"CNYRUBF@RTSX": 32}, stop=self.stop)
-        self.assertTrue(self.stop.exists())
-        self.assertIn("CNYRUBF@RTSX", self.stop.read_text(encoding="utf-8"))
+            lg.reconcile_guard(broker, {"CNYRUBF@RTSX": 32})
 
-    def test_rehearsal_does_not_stop(self):
+    def test_rehearsal_only_reports(self):
         broker = FakeBroker([{"symbol": "CNYRUBF@RTSX", "quantity": 0}])
-        issues = lg.reconcile_guard(broker, {"CNYRUBF@RTSX": 32},
-                                    stop=self.stop, enforce=False)
+        issues = lg.reconcile_guard(broker, {"CNYRUBF@RTSX": 32}, enforce=False)
         self.assertEqual(len(issues), 1)
-        self.assertFalse(self.stop.exists())
 
 
 if __name__ == "__main__":

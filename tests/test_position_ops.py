@@ -139,10 +139,9 @@ class TestCloseAll(unittest.TestCase):
         self.assertEqual({i["symbol"] for i in store.brokers["A1"].sent},
                          {"CNYRUBF@RTSX", "SiZ6@RTSX"})
 
-    def test_stop_real_does_not_block_closing(self):
+    def test_closing_is_always_allowed(self):
         store = CloseStore([live_account()], {"CNYRUBF@RTSX": 2})
-        stopped = SimpleNamespace(exists=lambda: True)
-        with close_env(store), mock.patch.object(pos, "STOP_REAL", stopped):
+        with close_env(store):
             res = pos.close_all(store, "A1")
         self.assertTrue(res["ok"], res)
         self.assertEqual(res["closed"], 1)
@@ -278,8 +277,7 @@ class TestFundBuyLimit(unittest.TestCase):
 
     def test_buy_ignores_old_limit_params(self):
         store = self._store()
-        with close_env(store), mock.patch.object(
-                pos, "STOP_REAL", SimpleNamespace(exists=lambda: False)):
+        with close_env(store):
             result = pos.mm_rebalance(store, "mm-1")
         self.assertTrue(result["ok"], result)
         self.assertEqual(len(store.brokers["A1"].sent), 1)

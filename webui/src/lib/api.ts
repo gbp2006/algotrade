@@ -113,27 +113,24 @@ export const api = {
   saveKey: (key_ref: string, secret: string) =>
     post<{ key_ref: string; saved: boolean }>('/api/keys', { key_ref, secret }),
   keys: () => get<{ names: string[] }>('/api/keys'),
-  stopAll: () => post<{ stop_real: boolean }>('/api/stop-real', { action: 'set' }),
   tradingAudit: (limit = 50) => get<{ items: {
     ts: string; action: string; detail: string;
   }[] }>(`/api/trading/audit?limit=${limit}`),
   tradingStatus: () => get<{
     timer_installed: boolean; enabled: boolean; next_run: string | null;
-    stop_real: boolean; mode: string;
+    mode: string;
   }>('/api/trading/status'),
   tradingToggle: (enabled: boolean) => post<{
     timer_installed: boolean; enabled: boolean; next_run: string | null;
-    stop_real: boolean; mode: string;
+    mode: string;
   }>('/api/trading/toggle', { enabled }),
 
-  // Боевой контур: ручной прогон, состояние, заявки, STOP.
+  // Боевой контур: ручной прогон, состояние, заявки.
   liveRun: () => post<{
     ok: boolean; stdout: string; summary: Record<string, unknown>;
   }>('/api/live-run', {}),
   liveState: () => get<Record<string, unknown>>('/api/live-state'),
   liveOrders: () => get<Record<string, unknown>[] | { items: Record<string, unknown>[] }>('/api/live-orders'),
-  stopReal: (action: 'set' | 'clear') =>
-    post<{ stop_real: boolean }>('/api/stop-real', { action }),
   closeAll: (account: string) => post<{
     ok: boolean;
     account: string;

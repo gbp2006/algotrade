@@ -229,7 +229,7 @@ def executed_qty(client_order_id: str, path: Path | None = None) -> int:
     `refresh_executions()` пишет в `trades` **накопительное** `executed_quantity`
     брокера: partial(2) → filled(5). Поэтому SUM тут был бы неверен (7 вместо 5) —
     берём последнее/максимальное значение. Это число идёт в модель позиций для
-    сверки, ошибка означала бы ложный STOP_REAL.
+    сверки, ошибка означала бы ложную авто-паузу робота.
     """
     with connect(path) as c:
         row = c.execute("SELECT COALESCE(MAX(qty),0) AS q FROM trades "

@@ -12,8 +12,9 @@
   прогона: флаг может быть выставлен и mid-session;
 - 2026-11-23 — `client_id` включает время и порядковый номер решения, иначе
   два одноправленных решения по одному конфигу в день дают ложный `duplicate`;
-- 2026-11-23 — расхождение позиций с брокером выставляет `STOP_REAL` и
-  прерывает прогон: торговать с расхождением запрещено.
+- 2026-11-29 — файл-флаг STOP_REAL удалён: расхождение позиций прерывает только
+  текущий прогон и ставит робота на паузу; ручной останов — кнопки робота и
+  «Торговля ВКЛ/ВЫКЛ» (ADR 29.11).
 """
 
 from __future__ import annotations
@@ -28,7 +29,6 @@ from typing import Any
 from .execution import ExecutionError, Limits, positions_from_response, reconcile
 
 ROOT = Path(__file__).resolve().parent.parent.parent
-STOP_REAL = ROOT / "results" / "STOP_REAL"
 
 # Вечный том-контракт юаня: экспирации не имеет (ADR 18.11).
 PERPETUAL_SYMBOLS = frozenset({"CNYRUBF@RTSX"})
@@ -183,12 +183,6 @@ def lots_for_equity(equity: float, capital_usage: float,
     return max(min_lots, min(raw, max_lots)) if raw > 0 else min_lots
 
 
-def assert_stop_clear(stop: Path = STOP_REAL) -> None:
-    """STOP перед заявкой. Флаг выставлен — торговля немедленно прекращается."""
-    if stop.exists():
-        raise ExecutionError(f"боевой STOP установлен: {stop}")
-
-
 def decision_client_id(config: str, day: str, side: str,
                        when: str = "", seq: int = 0) -> str:
     """Уникальный ключ решения: конфиг + дата + время + сторона + номер.
@@ -201,18 +195,17 @@ def decision_client_id(config: str, day: str, side: str,
 
 
 def reconcile_guard(broker: Any, expected: dict[str, int], *,
-                    account: str | None = None, stop: Path = STOP_REAL,
+                    account: str | None = None,
                     enforce: bool = True) -> list[str]:
-    """Сверка позиций модели и брокера. При расхождении выставляет STOP.
+    """Сверка позиций модели и брокера. При расхождении — исключение.
 
-    `enforce=False` оставляет сверку информационной — для перекладки, где
-    расхождение не должно выставлять STOP.
+    Файлового STOP больше нет: раннер ловит исключение, прекращает текущий
+    прогон и ставит робота на паузу (ADR 29.11). `enforce=False` оставляет
+    сверку информационной — для перекладки.
     """
     response = broker.account(account)
     actual = positions_from_response(response.get("positions", response))
     issues = reconcile(expected, actual)
     if issues and enforce:
-        stop.parent.mkdir(parents=True, exist_ok=True)
-        stop.write_text("\n".join(issues) + "\n", encoding="utf-8")
         raise ExecutionError("расхождение позиций с брокером: " + "; ".join(issues))
     return issues

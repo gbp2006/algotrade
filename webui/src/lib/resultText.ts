@@ -25,10 +25,6 @@ const reason = (data: Result): string => {
   return text ? `; причина: ${text}` : '';
 };
 
-/** Причина STOP_REAL из файла-флага: одна короткая строка, без многострочия. */
-export const stopRealReason = (note: unknown): string =>
-  (str(note).split('\n')[0] ?? '').trim().slice(0, 240);
-
 /** Сводка справочника инструментов вместо строкки JSON. */
 export const instrumentStatsText = (data: Result): string => {
   const refreshed = time(str(data?.last_refresh) || undefined);

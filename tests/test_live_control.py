@@ -75,16 +75,5 @@ class TestLiveControl(unittest.TestCase):
                 with self.assertRaisesRegex(lc.LiveControlError, "реальный счёт LIVE"):
                     lc.enable(store)
 
-    def test_stop_real_blocks_enable(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            store = self._store(tmp)
-            stop = Path(tmp) / "STOP_REAL"
-            stop.write_text("стоп", encoding="utf-8")
-            with mock.patch.object(lc, "AUDIT_LOG", Path(tmp) / "audit.jsonl"), \
-                 mock.patch.object(lc, "STOP_REAL", stop):
-                with self.assertRaises(lc.LiveControlError):
-                    lc.enable(store)
-
-
 if __name__ == "__main__":
     unittest.main()

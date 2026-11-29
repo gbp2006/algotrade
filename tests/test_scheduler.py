@@ -149,7 +149,7 @@ class TestScheduler(unittest.TestCase):
             store = mock.Mock()
             with mock.patch.multiple(sch, STATE=tmp / "state.json",
                                      LOG=tmp / "scheduler.log",
-                                     STOP=tmp / "STOP", STOP_REAL=tmp / "STOP_REAL"), \
+                                     STOP=tmp / "STOP"), \
                  mock.patch.object(sch.subprocess, "run", return_value=mock.Mock(
                      returncode=0, stdout="ok", stderr="")) as run:
                 sch._execute(job, datetime(2026, 11, 27, 13, 50), 1, store)
