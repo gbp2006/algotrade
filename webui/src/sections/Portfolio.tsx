@@ -1,8 +1,9 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { api, keys } from '../lib/api';
 import { money, percent, signed, time } from '../lib/format';
+import { fundActionText } from '../lib/resultText';
 import { useUi } from '../store/ui';
 import { Badge, Card, DataTable, ErrorBox, Kpi, Loading, TabPanel, Tabs } from '../components/ui';
 import { EquityChart } from '../components/EquityChart';
@@ -28,11 +29,23 @@ export function Portfolio() {
   const setTab = useUi((s) => s.setTab);
   const accountId = useUi((s) => s.accountId);
   const [chartMode, setChartMode] = useState<'money' | 'percent'>('money');
+  const [fundNotice, setFundNotice] = useState('');
+  const queryClient = useQueryClient();
   const analytics = useQuery({ queryKey: keys.analytics, queryFn: api.analytics, refetchInterval: 30_000 });
   const equity = useQuery({
     queryKey: keys.equity(accountId),
     queryFn: () => api.equity(accountId),
     refetchInterval: 60_000,
+  });
+  const robots = useQuery({ queryKey: keys.robots, queryFn: () => api.robots() });
+  const fund = (robots.data ?? []).find((robot) => robot.spec_id === 'money_market');
+  const rebalance = useMutation({
+    mutationFn: () => api.mmRebalance(String(fund?.id ?? '')),
+    onSuccess: (result) => {
+      setFundNotice(fundActionText('rebalance', result));
+      void queryClient.invalidateQueries();
+    },
+    onError: (error) => setFundNotice(`Ребаланс фонда: ${error.message}`),
   });
 
   const data = analytics.data;
@@ -125,6 +138,23 @@ export function Portfolio() {
               </Card>
             ))}
           </div>
+          <Card title="Фонд денежного рынка" className="mt-4">
+            {fund ? <>
+              <p className="text-xs text-muted">
+                Робот <strong>{fund.id}</strong> ребалансирует фонд по расписанию
+                (23:00 — покупка, 10:05 — продажа). Кнопка ниже — только внеочередной прогон.
+              </p>
+              <button className="btn mt-2" disabled={rebalance.isPending}
+                onClick={() => {
+                  if (window.confirm('Ребалансировать фонд сейчас вне расписания?'))
+                    rebalance.mutate();
+                }}>
+                Ребалансировать сейчас
+              </button>
+              {fundNotice && <div className="mt-2 text-xs">{fundNotice}</div>}
+              {rebalance.error && <ErrorBox error={rebalance.error} />}
+            </> : <p className="text-xs text-muted">Робот фонда денежного рынка не найден.</p>}
+          </Card>
         </TabPanel>
         <TabPanel value="metrics">
           <Card title="Метрики портфеля">

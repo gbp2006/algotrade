@@ -3,7 +3,6 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { useEffect, useState } from 'react';
 import { api, keys } from '../lib/api';
 import { money, time } from '../lib/format';
-import { fundActionText } from '../lib/resultText';
 import { robotEquity } from '../lib/robotEquity';
 import type { Robot, RuntimeState } from '../lib/types';
 import { useUi } from '../store/ui';
@@ -62,14 +61,6 @@ export function Robots() {
   });
 
   const refreshAll = () => void queryClient.invalidateQueries();
-  const mm = useMutation({
-    mutationFn: ({ id, action }: { id: string; action: 'rebalance' | 'close' }) =>
-      action === 'rebalance' ? api.mmRebalance(id) : api.mmClose(id),
-    onSuccess: (data, variables) => {
-      setNotice(fundActionText(variables.action, data)); refreshAll();
-    },
-    onError: (error) => setNotice(`Ошибка фонда: ${error.message}`),
-  });
   const liveRun = useMutation({
     mutationFn: () => api.liveRun(),
     onSuccess: (data) => { setNotice(data.stdout || 'прогон завершён'); refreshAll(); },
@@ -184,12 +175,6 @@ export function Robots() {
           onClick={() => { if (window.confirm(`Закрыть позиции робота ${robot.id}? Заявка уйдёт брокеру.`)) act('close'); }}>
           Закрыть позиции
         </button>}
-        {robot.spec_id === 'money_market' && robot.status !== 'archived' && <>
-          <button className="btn" onClick={() => mm.mutate({ id: robot.id, action: 'rebalance' })}>Ребаланс фонда</button>
-          <button className="btn" onClick={() => { if (window.confirm(`Закрыть фонд у робота ${robot.id}?`)) mm.mutate({ id: robot.id, action: 'close' }); }}>
-            Закрыть фонд
-          </button>
-        </>}
         {(robot.status === 'draft' || robot.status === 'archived') && <button className="btn-danger"
           onClick={() => { if (window.confirm(`Удалить ${robot.id} из базы? Журнал сделок не трогается.`)) remove.mutate(robot.id); }}>
           Удалить
