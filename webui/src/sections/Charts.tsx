@@ -20,23 +20,6 @@ function barTime(label: string): UTCTimestamp {
     hour ?? 0, minute ?? 0) / 1000) as UTCTimestamp;
 }
 
-function labelTime(label: string): UTCTimestamp {
-  const [date, hhmm] = label.split(' ');
-  let day = 1;
-  let month = 1;
-  let year = 2026;
-  if (date?.includes('.')) {
-    const parts = date.split('.').map(Number);
-    day = parts[0] ?? 1; month = parts[1] ?? 1; year = parts[2] ?? 2026;
-  } else if (date?.includes('-')) {
-    const parts = date.split('-').map(Number);
-    month = parts[0] ?? 1; day = parts[1] ?? 1;
-  }
-  const clock = (hhmm ?? '00:00').split(':').map(Number);
-  return Math.floor(Date.UTC(year, month - 1, day,
-    clock[0] ?? 0, clock[1] ?? 0) / 1000) as UTCTimestamp;
-}
-
 function Candles({ bars, markers }: {
   bars: Bar[]; markers: SeriesMarker<UTCTimestamp>[];
 }) {
@@ -98,10 +81,12 @@ export function Charts() {
   const flows = useQuery({
     queryKey: ['flows-charts'], queryFn: () => api.flows(''), refetchInterval: 30_000,
   });
-  const trades = useQuery({
-    queryKey: ['trades-charts', robot?.id ?? ''], queryFn: () => api.trades(robot?.id ?? ''),
-    enabled: Boolean(robot), refetchInterval: 30_000,
+  // Бумажный журнал удалён: сделки берём из боевого журнала заявок.
+  const journal = useQuery({
+    queryKey: ['journal-charts'], queryFn: () => api.journal(200), refetchInterval: 30_000,
   });
+  const journalRows = (Array.isArray(journal.data) ? journal.data : [])
+    .filter((row) => String(row.config ?? '') === (robot?.id ?? ''));
   const liveOrders = useQuery({
     queryKey: ['live-orders-charts'], queryFn: api.liveOrders,
     enabled: layers.orders || tab === 'orders', refetchInterval: 30_000,
@@ -112,7 +97,6 @@ export function Charts() {
 
   const markers = useMemo<SeriesMarker<UTCTimestamp>[]>(() => {
     if (!candles.data) return [];
-    const times = new Set(candles.data.map((bar) => barTime(bar[0])));
     const result: SeriesMarker<UTCTimestamp>[] = [];
     // Метки свечей — "ДД.ММ ЧЧ:ММ", а заявки/потоки приходят ISO "ГГГГ-ММ-ДД".
     const firstBarTime = (raw: string): UTCTimestamp | null => {
@@ -123,17 +107,13 @@ export function Charts() {
       return bar ? barTime(bar[0]) : null;
     };
     if (layers.trades) {
-      for (const trade of trades.data?.trades ?? []) {
-        const entry = labelTime(trade.in);
-        const exit = labelTime(trade.out);
-        if (times.has(entry)) result.push({
-          time: entry, position: 'belowBar', shape: 'arrowUp',
-          color: trade.dir === 'LONG' ? '#35d399' : '#ff6373',
-          text: `вход ${trade.in_px}`,
-        });
-        if (times.has(exit)) result.push({
-          time: exit, position: 'aboveBar', shape: 'arrowDown',
-          color: '#f5b942', text: `выход ${trade.out_px}`,
+      for (const row of journalRows) {
+        const time = firstBarTime(String(row.ts ?? ''));
+        if (time === null) continue;
+        result.push({
+          time, position: 'belowBar', shape: 'circle',
+          color: String(row.side ?? '') === 'buy' ? '#35d399' : '#ff6373',
+          text: `${String(row.side ?? '')} ${String(row.qty ?? '')}`,
         });
       }
     }
@@ -156,7 +136,7 @@ export function Charts() {
       }
     }
     return result;
-  }, [candles.data, trades.data, flows.data, orderRows, layers]);
+  }, [candles.data, journal.data, robot?.id, flows.data, orderRows, layers]);
 
   const exposure = useMemo(() => {
     const groups = new Map<string, { count: number; lots: number; names: string[] }>();
@@ -216,13 +196,14 @@ export function Charts() {
                 : <div className="empty">Нет свечей</div>}
             </TabPanel>
             <TabPanel value="orders">
-              <Card title="Сделки роботов">
-                {(trades.data?.trades ?? []).length ? (
+              <Card title="Сделки роботов (журнал заявок)">
+                {journalRows.length ? (
                   <div className="grid gap-2">
-                    {(trades.data?.trades ?? []).map((trade, index) => (
-                      <div key={`${trade.in}-${index}`} className="flex justify-between border-b border-line py-1.5 text-xs">
-                        <span>{trade.dir} · {trade.in} → {trade.out}</span>
-                        <span className="num">{trade.in_px} → {trade.out_px} · {money(trade.pnl)} ₽</span>
+                    {journalRows.map((row, index) => (
+                      <div key={`${String(row.client_order_id)}-${index}`}
+                        className="flex justify-between border-b border-line py-1.5 text-xs">
+                        <span>{String(row.ts ?? '')} · {String(row.side ?? '')} {String(row.qty ?? '')}</span>
+                        <span className="num">{String(row.price ?? '')} · {String(row.status ?? '')}</span>
                       </div>
                     ))}
                   </div>

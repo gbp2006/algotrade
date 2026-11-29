@@ -25,7 +25,7 @@ export interface Draft {
 
 export const emptyDraft = (): Draft => ({
   spec_id: '', name: '', description: '', instrument: 'CNY', params: {},
-  mode: 'paper', pricing: '', capital: '', exposure: '', max_qty: '',
+  mode: 'live', pricing: '', capital: '', exposure: '', max_qty: '',
   trade_on_expiry: false, times: '', weekdays: '', schedule_enabled: false,
 });
 
@@ -55,7 +55,7 @@ export function draftToPayload(d: Draft): Record<string, unknown> {
   const payload: Record<string, unknown> = {
     name: d.name, description: d.description,
     instrument: d.instrument, params: d.params,
-    mode: d.mode, pricing: d.pricing || null,
+    mode: 'live', pricing: d.pricing || null,
     capital: numOrNull(d.capital), exposure: numOrNull(d.exposure),
     max_qty: numOrNull(d.max_qty), trade_on_expiry: d.trade_on_expiry,
     schedule: {

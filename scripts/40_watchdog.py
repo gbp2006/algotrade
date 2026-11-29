@@ -136,48 +136,8 @@ def check() -> dict:
     # данные для свежести проверяем не здесь: живой контур — котировки/API + кэш,
     # архив нужен только для бэктестов, которые живут на проверяющем ПК.
 
-    rows = read_rows()
-    if not rows:
-        warnings.append("журнал пуст — тест ещё не начался")
-    else:
-        seen: dict[tuple, int] = {}
-        for r in rows:
-            key = (r["date"], r["config"], r["action"])
-            seen[key] = seen.get(key, 0) + 1
-            if r["date"] > str(date.today()):
-                problems.append(f"запись из будущего: {r['date']} {r['config']}")
-        dups = [k for k, v in seen.items() if v > 1]
-        if dups:
-            warnings.append(f"дубли записей: {len(dups)}")
-
-        # проверяем только дни начиная с даты старта теста (первой записи в журнале)
-        start_date = date.fromisoformat(min(r["date"] for r in rows))
-        expected_configs = decision_configs(rows)
-        # Робот, добавленный 24.11, не должен давать «нет решений» за 20.11.
-        first_seen: dict[str, str] = {}
-        for r in rows:
-            cfg, when = str(r.get("config") or ""), str(r.get("date") or "")
-            if cfg and when:
-                first_seen[cfg] = min(first_seen.get(cfg, when), when)
-
-        # после 14:00 по будням должны быть решения по всем конфигурациям
-        for d in trading_days_back(MAX_LOOKBACK):
-            if d < start_date:
-                continue
-            if d == date.today() and now.hour * 60 + now.minute < 14 * 60 + 5:
-                continue
-            day_rows = [r for r in rows if r["date"] == str(d)]
-            if not day_rows:
-                if d == date.today():
-                    warnings.append(f"{d}: записей пока нет")
-                else:
-                    problems.append(f"{d}: нет ни одной записи")
-                continue
-            have = {r["config"] for r in day_rows}
-            missing = [c for c in expected_configs
-                       if c not in have and first_seen.get(c, "9999-12-31") <= str(d)]
-            if missing:
-                problems.append(f"{d}: нет решений по {', '.join(missing)}")
+    # Бумажный журнал удалён с WSL: тестовые прогоны делаются на десктопе.
+    # Живой контур проверяется по STOP/бэкапам/свежести котировок и заявок.
 
     return {
         "checked": now.strftime("%Y-%m-%d %H:%M:%S"),
@@ -186,7 +146,7 @@ def check() -> dict:
         "warnings": warnings,
         "stop_real": STOP_REAL.exists(),
         "data_date": data_date,
-        "rows": len(rows),
+        "rows": 0,
     }
 
 

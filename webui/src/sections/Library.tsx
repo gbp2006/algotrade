@@ -189,12 +189,6 @@ export function Library() {
                 <input className="input mt-1" value={draft.instrument}
                   onChange={(e) => setDraft({ ...draft, instrument: e.target.value })} />
               </label>
-              <label className="text-xs">Режим по умолчанию
-                <select className="input mt-1" value={draft.mode}
-                  onChange={(e) => setDraft({ ...draft, mode: e.target.value as 'paper' | 'live' })}>
-                  <option value="paper">TEST</option><option value="live">LIVE</option>
-                </select>
-              </label>
               {spec && Object.entries(spec.schema ?? {}).map(([key, kind]) => (
                 <label className="text-xs" key={key}>{key}
                   {kind === 'bool' ? (
@@ -214,10 +208,6 @@ export function Library() {
               <label className="text-xs">Режим цены
                 <input className="input mt-1" value={draft.pricing} placeholder="signal / marketable / market"
                   onChange={(e) => setDraft({ ...draft, pricing: e.target.value })} />
-              </label>
-              <label className="text-xs">Капитал (TEST)
-                <input className="input mt-1" type="number" value={draft.capital}
-                  onChange={(e) => setDraft({ ...draft, capital: e.target.value })} />
               </label>
               <label className="text-xs">Экспозиция
                 <input className="input mt-1" type="number" step="0.1" value={draft.exposure}
@@ -281,7 +271,7 @@ export function Library() {
       </Tabs>
 
       {deployId && <FormDialog title="Развернуть шаблон на счета"
-        message="TEST-робот создаётся активным. LIVE-робот создаётся на паузе — заявки уйдут только после отдельного «Старт»."
+        message="Роботы создаются на паузе — заявки уйдут только после отдельного «Старт»."
         onCancel={() => setDeployId(null)}
         onConfirm={() => deploy.mutate({ id: deployId, ids: accountIds })}>
         {(accounts.data ?? []).map((acc) => {

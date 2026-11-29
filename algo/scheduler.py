@@ -378,7 +378,8 @@ def loop(interval: int = 10) -> None:
     st = _store()
     seed_default_jobs(st)
     removed = drop_system_jobs(st)
-    sync_instance_jobs(st)
+    # Бумажные per-instance задания больше не создаются: тестовый контур
+    # перенесён на десктоп, а задания роботов хранятся в robots.db через API.
     _log(f"старт, mode={mode()}, jobs={len(load_jobs(st))}, "
          f"удалено системных={removed}")
     try:

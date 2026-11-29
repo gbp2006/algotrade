@@ -36,8 +36,7 @@ export function Accounts() {
   const queryClient = useQueryClient();
   const [newId, setNewId] = useState('');
   const [newLabel, setNewLabel] = useState('');
-  const [newMode, setNewMode] = useState('TEST');
-  const [newCapital, setNewCapital] = useState(200_000);
+
   const [newSecret, setNewSecret] = useState('');
   const [editSecret, setEditSecret] = useState('');
   const [editOriginalId, setEditOriginalId] = useState('');
@@ -95,10 +94,8 @@ export function Accounts() {
     mutationFn: async () => {
       const id = newId.trim();
       const payload: Record<string, unknown> = {
-        id, label: newLabel || id, mode: newMode,
+        id, label: newLabel || id, mode: 'LIVE',
       };
-      // У реального счёта капитал знает только брокер — поле не показываем.
-      if (newMode === 'TEST') payload.capital = newCapital;
       // Ключ передаём сразу в createAccount: сервер пишет его в auth.json до
       // создания счёта, поэтому неудачная запись не оставляет половинчатый счёт.
       if (newSecret.trim()) payload.key_ref = newSecret.trim();
@@ -242,23 +239,14 @@ export function Accounts() {
       <Tabs tabs={tabs} value={tab} onChange={setTab}>
         <TabPanel value="list">
           <Card title="Добавить счёт">
-            <div className={`grid gap-3 ${newMode === 'TEST' ? 'md:grid-cols-5' : 'md:grid-cols-4'}`}>
+            <div className="grid gap-3 md:grid-cols-3">
               <label className="text-xs">ID счёта
                 <input className="input mt-1" value={newId} onChange={(e) => setNewId(e.target.value)}
-                  placeholder={newMode === 'LIVE' ? 'ID счёта у брокера, например 2102993' : 'paper-2'} />
+                  placeholder="ID счёта у брокера, например 2102993" />
               </label>
               <label className="text-xs">Название
                 <input className="input mt-1" value={newLabel} onChange={(e) => setNewLabel(e.target.value)} />
               </label>
-              <label className="text-xs">Режим
-                <select className="input mt-1" value={newMode} onChange={(e) => setNewMode(e.target.value)}>
-                  <option value="TEST">TEST</option><option value="LIVE">LIVE</option>
-                </select>
-              </label>
-              {newMode === 'TEST' && <label className="text-xs">Капитал (TEST)
-                <input className="input mt-1" type="number" value={newCapital}
-                  onChange={(e) => setNewCapital(Number(e.target.value))} />
-              </label>}
               <label className="text-xs">API-ключ (опц.)
                 <input className="input mt-1" type="password" value={newSecret}
                   onChange={(e) => setNewSecret(e.target.value)} placeholder="tapi_sk_..." />
@@ -358,9 +346,7 @@ export function Accounts() {
             payload: {
               new_id: String(editAccount.id ?? ''),
               label: String(editAccount.label ?? ''),
-              mode: String(editAccount.mode ?? 'LIVE'),
-              ...(String(editAccount.mode ?? 'LIVE') === 'TEST'
-                ? { capital: Number(editAccount.capital ?? 0) } : {}),
+              mode: 'LIVE',
               enabled: editAccount.enabled !== 0,
             },
           })}>
@@ -376,18 +362,6 @@ export function Accounts() {
             <input className="input mt-1" value={String(editAccount.label ?? '')}
               onChange={(e) => setEditAccount({ ...editAccount, label: e.target.value })} />
           </label>
-          <label className="text-xs">Режим
-            <select className="input mt-1" value={String(editAccount.mode ?? 'LIVE')}
-              onChange={(e) => setEditAccount({ ...editAccount, mode: e.target.value })}>
-              <option value="TEST">TEST</option><option value="LIVE">LIVE</option>
-            </select>
-          </label>
-          {String(editAccount.mode ?? 'LIVE') === 'TEST' && (
-            <label className="text-xs">Капитал (TEST)
-              <input className="input mt-1" type="number" value={Number(editAccount.capital ?? 0)}
-                onChange={(e) => setEditAccount({ ...editAccount, capital: Number(e.target.value) })} />
-            </label>
-          )}
           <label className="text-xs">API-ключ (новый, опц.)
             <input className="input mt-1" type="password" value={editSecret}
               onChange={(e) => setEditSecret(e.target.value)} placeholder="tapi_sk_..." />
