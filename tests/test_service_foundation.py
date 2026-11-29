@@ -71,6 +71,16 @@ class TestLibrary(unittest.TestCase):
         with self.assertRaises(ValueError):
             lib.validate_params("prostushka", {"ma_window": "many"})
 
+    def test_clean_params_drops_legacy_fields_and_fills_defaults(self):
+        cleaned = lib.clean_params("money_market", {
+            "max_exposure": 1.0, "reserve_abs": 20000,
+            "symbol": "FMMM@MISX", "time_buy": "23:00"})
+        self.assertNotIn("max_exposure", cleaned)
+        self.assertNotIn("reserve_abs", cleaned)
+        self.assertEqual(cleaned["symbol"], "FMMM@MISX")
+        self.assertEqual(cleaned["time_buy"], "23:00")
+        self.assertIn("max_quote_age_sec", cleaned)
+
 
 class TestStore(unittest.TestCase):
     def setUp(self):

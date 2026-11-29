@@ -127,3 +127,16 @@ def validate_params(spec_id: str, overrides: dict[str, Any] | None) -> dict:
             raise ValueError(f"{spec_id}.{key}: ожидался {expected}, получено {value!r}")
         out[key] = value
     return out
+
+
+def clean_params(spec_id: str, params: dict[str, Any] | None) -> dict:
+    """Привести сохранённые параметры к текущей схеме SPEC.
+
+    Старые шаблоны и роботы могут хранить поля, удалённые из SPEC (например,
+    `max_exposure` фонда). При чтении такие поля отбрасываются, а недостающие
+    заполняются дефолтами: дублирование, правка и развёртывание не падают.
+    """
+    spec = get_spec(spec_id)
+    known = {key: value for key, value in (params or {}).items()
+             if key in spec.schema}
+    return validate_params(spec_id, known)
