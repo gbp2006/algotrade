@@ -1,11 +1,11 @@
 import * as TabsPrimitive from '@radix-ui/react-tabs';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import {
-  flexRender, getCoreRowModel, getFilteredRowModel, getSortedRowModel, useReactTable,
+  flexRender, getCoreRowModel, getSortedRowModel, useReactTable,
   type ColumnDef, type ColumnFiltersState, type SortingState, type VisibilityState,
 } from '@tanstack/react-table';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { columnValues, formatFilterValue, rowMatches } from '../lib/tableFilter';
+import { columnValues, filterValue, formatFilterValue, rowMatches } from '../lib/tableFilter';
 
 export function Card({ title, children, action, className = '' }: {
   title?: string; children: ReactNode; action?: ReactNode; className?: string;
@@ -112,20 +112,26 @@ export function DataTable<T>({ data, columns, empty = 'Данных пока н�
   // перерисовками: react-table на новую ссылку `data` ставит в очередь
   // resetPageIndex → setState → перерисовка → снова новая ссылка. Это
   // бесконечный цикл, который вешал вкладку (поиск по строкам в «Счетах»).
-  const rows = useMemo(() => (searchable && query.trim()
-    ? data.filter((row) => rowMatches(row, query))
-    : data), [data, query, searchable]);
+  // Сначала строковый поиск, затем быстрый фильтр по выбранным значениям
+  // колонок. Оба прохода на одной мемоизированной ссылке — без этого
+  // react-table зацикливает setState на новой ссылке `data`.
+  const rows = useMemo(() => {
+    let result = data;
+    if (searchable && query.trim()) result = result.filter((row) => rowMatches(row, query));
+    if (columnFilters.length) {
+      result = result.filter((row) => columnFilters.every(
+        ({ id, value }) => filterValue((row as Record<string, unknown>)[id]) === String(value)));
+    }
+    return result;
+  }, [data, query, searchable, columnFilters]);
   const table = useReactTable({
     data: rows, columns,
-    state: { sorting, columnVisibility: visibility, columnOrder, columnFilters },
+    state: { sorting, columnVisibility: visibility, columnOrder },
     onSortingChange: setSorting,
     onColumnVisibilityChange: setVisibility,
     onColumnOrderChange: setColumnOrder,
-    onColumnFiltersChange: setColumnFilters,
-    defaultColumn: { filterFn: 'equalsString' },
     getCoreRowModel: getCoreRowModel(),
     getSortedRowModel: getSortedRowModel(),
-    getFilteredRowModel: getFilteredRowModel(),
     // Пагинации в таблице нет: авто-сброс индекса страницы только дёргает
     // состояние на каждую новую ссылку data — источник того же цикла.
     autoResetPageIndex: false,
@@ -162,7 +168,7 @@ export function DataTable<T>({ data, columns, empty = 'Данных пока н�
     ids.splice(dst, 0, from);
     setColumnOrder(ids);
   };
-  const shown = table.getRowModel().rows.length;
+  const shown = rows.length;
   if (!data.length) return <div className="empty">{empty}</div>;
   return (
     <div>
