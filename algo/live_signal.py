@@ -66,6 +66,10 @@ def collect(store: RobotStore, settings: LiveSettings, day: dt.date,
     recorded: list[dict] = []
     for iid, rs in settings.robots.items():
         inst = store.get_instance(iid) or {}
+        # Сервисный фонд не даёт сигналов: его заявки идут через
+        # /api/money-market/... по расписанию. Бары за него не запрашиваем.
+        if str(inst.get("spec_id") or "") == "money_market":
+            continue
         cfg = _config(iid, inst)
         instrument = INSTRUMENTS.get(cfg.instrument, DEFAULT)
         try:

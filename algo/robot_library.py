@@ -87,9 +87,7 @@ SPECS: dict[str, RobotSpec] = {
          "trade_mon": True, "trade_tue": True, "trade_wed": True,
          "trade_thu": True, "trade_fri": True,
          "trade_sat": False, "trade_sun": False,
-         "reserve_pct": 0.2,
-         "reserve_abs": 20000.0,
-         "min_trade": 5000.0,
+         # Единственный резерв — min_balance: паи продаются в 10:05, до торгов.
          "max_units": 100000,
          # Лимиты фонда задаёт пользователь в карточке робота, не счёта (ADR 26.11).
          "max_qty": 100000,

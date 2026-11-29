@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import json
 import sys
 import tempfile
 import unittest
@@ -210,6 +211,42 @@ class TestCloseInstance(unittest.TestCase):
         self.assertTrue(res["ok"])
         self.assertEqual(res["closed"], 0)
         self.assertEqual(store.brokers["A1"].sent, [])
+
+
+class TestFundQuoteAge(unittest.TestCase):
+    """Продажа паёв должна пользоваться тем же лимитом возраста, что и покупка."""
+
+    def test_onlyclose_accepts_robot_quote_age(self):
+        inst = {"id": "mm-1", "mode": "live", "account": "A1",
+                "instrument": "CASH", "key_ref": "",
+                "params_json": json.dumps({
+                    "regime": "OnlyClose", "symbol": "FMMM@MISX",
+                    "min_balance": 5000, "max_quote_age_sec": 3600,
+                })}
+        store = CloseStore([live_account()], {"FMMM@MISX": 10}, [inst])
+        stamp = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=6)).isoformat()
+        store.brokers["A1"].quote = lambda symbol: SimpleNamespace(
+            timestamp=stamp, bid=14.211, ask=14.212, last=14.212)
+        with close_env(store):
+            result = pos.mm_rebalance(store, "mm-1", regime="OnlyClose")
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(len(store.brokers["A1"].sent), 1)
+        self.assertEqual(store.brokers["A1"].sent[0]["side"], "sell")
+
+    def test_old_instance_without_param_uses_fund_default(self):
+        inst = {"id": "mm-1", "mode": "live", "account": "A1",
+                "instrument": "CASH", "key_ref": "",
+                "params_json": json.dumps({
+                    "regime": "OnlyClose", "symbol": "FMMM@MISX",
+                    "min_balance": 5000,
+                })}
+        store = CloseStore([live_account()], {"FMMM@MISX": 10}, [inst])
+        stamp = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=6)).isoformat()
+        store.brokers["A1"].quote = lambda symbol: SimpleNamespace(
+            timestamp=stamp, bid=14.211, ask=14.212, last=14.212)
+        with close_env(store):
+            result = pos.mm_rebalance(store, "mm-1", regime="OnlyClose")
+        self.assertTrue(result["ok"], result)
 
 
 if __name__ == "__main__":

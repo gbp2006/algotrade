@@ -37,6 +37,9 @@ from .secrets import resolve_secret
 ROOT = Path(__file__).resolve().parent.parent.parent
 LIVE = ROOT / "results" / "live.csv"
 MAX_QUOTE_AGE = 60
+# Паи FMMM котируются реже фьючерсов; дефолт совпадает со SPEC money_market.
+# Один дефолт на покупку и продажу, включая старые инстансы без этого параметра.
+MM_QUOTE_AGE = 3600
 
 
 class OpError(RuntimeError):
@@ -156,12 +159,13 @@ def available_cash(broker: Any, account: str) -> float:
 
 def _send_close(ctx: dict[str, Any], symbol: str, qty: int,
                 *, note: str, limits=None,
-                multiplier: float | None = None) -> dict[str, Any]:
+                multiplier: float | None = None,
+                max_age: float = MAX_QUOTE_AGE) -> dict[str, Any]:
     """Отправить закрывающую заявку. STOP и лимиты входа не мешают."""
     broker, acc_id = ctx["broker"], ctx["acc_id"]
     inst = _instrument_for(symbol)
     tick = inst.tick
-    quote = _quote(broker, symbol, tick)
+    quote = _quote(broker, symbol, tick, max_age=max_age)
     side = "sell" if qty > 0 else "buy"
     price, order_type, price_note = price_for(
         parse_pricing("marketable"), quote.last, side, quote, tick)
@@ -304,10 +308,11 @@ def mm_rebalance(store: Any, iid: str, *,
             return {"ok": True, "closed": 0, "reason": "нечего закрывать",
                     "symbol": symbol}
         return _send_close(ctx, symbol, int(fund), note="фонд",
-                           limits=mm_limits(ctx), multiplier=1.0)
+                           limits=mm_limits(ctx), multiplier=1.0,
+                           max_age=float(p.get("max_quote_age_sec") or MM_QUOTE_AGE))
 
     quote = _quote(ctx["broker"], symbol, 0.0001,
-                   max_age=float(p.get("max_quote_age_sec") or MAX_QUOTE_AGE))
+                   max_age=float(p.get("max_quote_age_sec") or MM_QUOTE_AGE))
     mid = (quote.ask + quote.bid) / 2
     if mid <= 0:
         raise OpError("нет котировки фонда")

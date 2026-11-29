@@ -91,5 +91,32 @@ class TestLiveSignal(unittest.TestCase):
             self.assertEqual(len(store.list_decisions("live-1")), 1)
 
 
+    def test_fund_robot_does_not_fetch_bars(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = RobotStore(Path(tmp) / "robots.db")
+            store.init_db()
+            store.create_account({"id": "acc-1", "mode": "LIVE"})
+            for iid, spec in (("live-1", "prostushka"), ("mm-1", "money_market")):
+                store.create_instance({
+                    "id": iid, "spec_id": spec, "mode": "live",
+                    "status": "active", "account": "acc-1", "pricing": "marketable",
+                    "instrument": "CNY", "exposure": 1.0,
+                    "params": ({"ma_window": 200, "entry": "13:50",
+                                "filter_bars": 0, "timeframe": 5}
+                               if spec == "prostushka" else
+                               {"symbol": "FMMM@MISX", "min_balance": 5000}),
+                })
+            settings = live_settings_from_store(store)
+            broker = FakeBroker(rising_bars())
+            with mock.patch.object(sig.market, "init_db"), \
+                 mock.patch.object(sig.market, "upsert"):
+                plans, _, recorded = sig.collect(
+                    store, settings, date(2026, 11, 27), broker)
+            # Только M5+D1 торгового робота; фонд заявки не генерирует.
+            self.assertEqual(len(broker.calls), 2)
+            self.assertEqual([r["instance_id"] for r in recorded], ["live-1"])
+            self.assertEqual(len(plans), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
