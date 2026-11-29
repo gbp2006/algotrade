@@ -209,11 +209,11 @@ export function Accounts() {
   ];
 
   const flowColumns: ColumnDef<CashFlowRow, unknown>[] = [
-    { header: 'Дата', cell: ({ row }) => time(row.original.created_at) },
-    { header: 'Тип', cell: ({ row }) => row.original.type },
-    { header: 'Сумма', cell: ({ row }) => <span className="num">{money(row.original.amount)} ₽</span> },
-    { header: 'Баланс', cell: ({ row }) => <span className="num">{money(row.original.balance_before)} → {money(row.original.balance_after)}</span> },
-    { header: 'Источник', cell: ({ row }) => row.original.source },
+    { id: 'date', header: 'Дата', cell: ({ row }) => time(row.original.created_at) },
+    { id: 'type', header: 'Тип', cell: ({ row }) => row.original.type },
+    { id: 'amount', header: 'Сумма', cell: ({ row }) => <span className="num">{money(row.original.amount)} ₽</span> },
+    { id: 'balance', header: 'Баланс', cell: ({ row }) => <span className="num">{money(row.original.balance_before)} → {money(row.original.balance_after)}</span> },
+    { id: 'source', header: 'Источник', cell: ({ row }) => row.original.source },
   ];
 
   return (

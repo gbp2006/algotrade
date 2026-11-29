@@ -241,7 +241,7 @@ export function Robots() {
                   { header: 'Владелец', cell: ({ row }) => String(row.original.owner ?? '') },
                   { header: 'Команда', cell: ({ row }) => String(row.original.command ?? '') },
                   { header: 'Время', cell: ({ row }) => String(row.original.times_json ?? '') },
-                  { header: '', cell: ({ row }) => <button className="btn-danger"
+                  { id: 'delete', header: '', cell: ({ row }) => <button className="btn-danger"
                       onClick={() => { if (window.confirm(`Удалить задачу ${String(row.original.id)}?`)) schedulerMut.mutate({ action: 'delete', id: String(row.original.id) }); }}>
                       Удалить</button> },
                 ]}
