@@ -249,5 +249,50 @@ class TestFundQuoteAge(unittest.TestCase):
         self.assertTrue(result["ok"], result)
 
 
+class TestFundMaxUnits(unittest.TestCase):
+    """«Максимум паёв в портфеле» ограничивает суммарную позицию, не заявку."""
+
+    def _store(self, held: int, max_units: int = 5) -> CloseStore:
+        inst = {"id": "mm-1", "mode": "live", "account": "A1",
+                "instrument": "CASH", "key_ref": "",
+                "params_json": json.dumps({
+                    "regime": "TwiceADay", "symbol": "FMMM@MISX",
+                    "min_balance": 5000, "max_units": max_units,
+                    "max_quote_age_sec": 3600,
+                })}
+        store = CloseStore([live_account()], {"FMMM@MISX": held}, [inst])
+        broker = store.brokers["A1"]
+        original = broker.account
+
+        def with_cash(*args, **kwargs):
+            response = original(*args, **kwargs)
+            response["portfolio_mc"] = {"available_cash": {"value": "200000"}}
+            return response
+
+        broker.account = with_cash
+        broker.quote = lambda symbol: SimpleNamespace(
+            timestamp=dt.datetime.now(dt.timezone.utc).isoformat(),
+            bid=14.211, ask=14.212, last=14.212)
+        return store
+
+    def test_buy_uses_only_free_room_to_cap(self):
+        store = self._store(held=4)
+        with close_env(store), mock.patch.object(
+                pos, "STOP_REAL", SimpleNamespace(exists=lambda: False)):
+            result = pos.mm_rebalance(store, "mm-1")
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(len(store.brokers["A1"].sent), 1)
+        self.assertEqual(store.brokers["A1"].sent[0]["qty"], 1)
+
+    def test_cap_exhausted_skips_buy(self):
+        store = self._store(held=5)
+        with close_env(store), mock.patch.object(
+                pos, "STOP_REAL", SimpleNamespace(exists=lambda: False)):
+            result = pos.mm_rebalance(store, "mm-1")
+        self.assertTrue(result["skipped"], result)
+        self.assertIn("лимит паёв", result["reason"])
+        self.assertEqual(store.brokers["A1"].sent, [])
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -49,6 +49,7 @@ class TestWatchdog(unittest.TestCase):
             mock.patch.object(wd, "data_freshness", lambda: data_date),
             mock.patch.object(wd, "decision_configs",
                               lambda rows: list(IDS)),
+            mock.patch.object(wd, "fund_parking_warnings", lambda: []),
         ]
 
     def test_decision_configs_follow_active_instances(self):
@@ -146,6 +147,32 @@ class TestWatchdog(unittest.TestCase):
         (self.dir / "results" / "finam_m5_CNY.csv").write_text(csv_text, encoding="utf-8")
         with mock.patch.object(wd, "ROOT", self.dir):
             self.assertEqual(wd.data_freshness(), "2026-11-19")
+
+
+    def test_paused_fund_with_units_is_warning(self):
+        st = mock.Mock()
+        st.list_instances.return_value = [{
+            "id": "mm-1", "spec_id": "money_market", "status": "paused",
+            "account": "A1", "params": {"symbol": "FMMM@MISX"},
+        }]
+        st.list_jobs.return_value = [{"owner": "mm-1", "enabled": True}]
+        with mock.patch("algo.robot_store.RobotStore", return_value=st), \
+             mock.patch("algo.journal_positions.journal_positions",
+                        return_value=({"FMMM@MISX": 12}, 0)):
+            warnings = wd.fund_parking_warnings()
+        self.assertTrue(any("12 паёв" in w for w in warnings), warnings)
+
+    def test_active_fund_with_units_is_not_warning(self):
+        st = mock.Mock()
+        st.list_instances.return_value = [{
+            "id": "mm-1", "spec_id": "money_market", "status": "active",
+            "account": "A1", "params": {"symbol": "FMMM@MISX"},
+        }]
+        st.list_jobs.return_value = [{"owner": "mm-1", "enabled": True}]
+        with mock.patch("algo.robot_store.RobotStore", return_value=st), \
+             mock.patch("algo.journal_positions.journal_positions",
+                        return_value=({"FMMM@MISX": 12}, 0)):
+            self.assertEqual(wd.fund_parking_warnings(), [])
 
 
 if __name__ == "__main__":

@@ -324,8 +324,14 @@ def mm_rebalance(store: Any, iid: str, *,
 
     free = balance - min_balance
     volume = int(free // quote.ask)  # лот фонда = 1
+    # Максимум паёв — потолок всей позиции, а не только одной заявки.
+    max_units = int(p.get("max_units") or 0)
+    if max_units > 0:
+        volume = min(volume, max_units - int(fund))
     if volume <= 0:
-        return {"ok": True, "skipped": True, "reason": "не хватает до цены пая",
+        reason = ("лимит паёв в портфеле исчерпан" if max_units
+                  else "не хватает до цены пая")
+        return {"ok": True, "skipped": True, "reason": reason,
                 "symbol": symbol}
     if STOP_REAL.exists():
         raise OpError("STOP_REAL установлен")

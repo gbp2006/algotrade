@@ -108,6 +108,42 @@ def data_freshness() -> str | None:
     return None
 
 
+def fund_parking_warnings() -> list[str]:
+    """Паи без работающего робота фонда не будут проданы автоматически.
+
+    Данные — свой журнал заявок и store; обращений к брокеру нет, поэтому
+    проверка дешёвая и безопасна для частого опроса `/api/health`.
+    """
+    try:
+        from algo.journal_positions import journal_positions
+        from algo.robot_store import RobotStore
+        st = RobotStore()
+        funds = [i for i in st.list_instances()
+                 if str(i.get("spec_id") or "") == "money_market"]
+        if not funds:
+            return []
+        jobs = {str(j.get("owner")): j for j in st.list_jobs()}
+    except Exception:  # noqa: BLE001 — недоступный store не ломает health
+        return []
+    out: list[str] = []
+    journal = ROOT / "results" / "live.csv"
+    for inst in funds:
+        iid = str(inst["id"])
+        job = jobs.get(iid) or {}
+        if str(inst.get("status")) == "active" and job.get("enabled"):
+            continue
+        symbol = str((inst.get("params") or {}).get("symbol") or "FMMM@MISX")
+        try:
+            model, _ = journal_positions(str(inst.get("account") or ""), journal)
+            qty = int(model.get(symbol) or 0)
+        except Exception:  # noqa: BLE001 — журнал может отсутствовать
+            continue
+        if qty > 0:
+            out.append(f"фонд {iid}: {qty} паёв {symbol} без активного "
+                       f"расписания — проверьте «Ребалансировать сейчас»")
+    return out
+
+
 def check() -> dict:
     problems: list[str] = []
     warnings: list[str] = []
@@ -126,6 +162,8 @@ def check() -> dict:
         warnings.append("стоп-флаг установлен — торговля остановлена вручную")
     if STOP_REAL.exists():
         warnings.append("STOP_REAL установлен — новые реальные заявки запрещены")
+
+    warnings.extend(fund_parking_warnings())
 
     backup_age = backup_age_hours(now)
     if backup_age is None:
