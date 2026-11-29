@@ -291,9 +291,9 @@ await robotTable.evaluate(() => {
   button?.click();
 });
 await new Promise((r) => setTimeout(r, 300));
-const menuText = await robotTable.evaluate(() => document.body.innerText || '');
-if (!menuText.includes('Быстрый фильтр по колонкам')) problems.push('роботы: нет быстрого фильтра по колонкам');
-if (!menuText.includes('Видимость колонок')) problems.push('роботы: нет галок видимости колонок');
+const menuText = (await robotTable.evaluate(() => document.body.innerText || '')).toLowerCase();
+if (!menuText.includes('быстрый фильтр по колонкам')) problems.push('роботы: нет быстрого фильтра по колонкам');
+if (!menuText.includes('видимость колонок')) problems.push('роботы: нет галок видимости колонок');
 if (tableUi.rows) {
   await robotTable.evaluate(() => {
     const th = [...document.querySelectorAll('thead th')]

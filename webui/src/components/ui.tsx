@@ -180,7 +180,7 @@ export function DataTable<T>({ data, columns, empty = 'Данных пока н�
               Фильтр и колонки {menuOpen ? '▴' : '▾'}
             </button>
             {menuOpen && (
-              <div className="absolute right-0 z-30 mt-1 w-72 rounded-lg border border-line bg-surface p-3 shadow-xl">
+              <div className="absolute right-0 z-30 mt-1 max-h-[70vh] w-72 overflow-y-auto rounded-lg border border-line bg-surface p-3 shadow-xl">
                 <div className="panel-title mb-2">Быстрый фильтр по колонкам</div>
                 <div className="grid gap-2">
                   {filterColumns.map(({ column, field }) => (
