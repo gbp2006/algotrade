@@ -85,8 +85,7 @@ export function History() {
           </div>
           <DataTable data={filteredTrades} columns={tradeColumns} empty="Сделок по фильтру нет" />
           <p className="mt-2 text-[11px] text-muted">
-            Источник правды — `infra/db/trades.db`; `live.csv` — зеркало. Статус `planned`
-            означает проверку без отправки (dry-run).
+            Источник правды — `infra/db/trades.db`; `live.csv` — зеркало.
           </p>
         </Card>
       </TabPanel>

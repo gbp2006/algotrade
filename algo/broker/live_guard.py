@@ -205,8 +205,8 @@ def reconcile_guard(broker: Any, expected: dict[str, int], *,
                     enforce: bool = True) -> list[str]:
     """Сверка позиций модели и брокера. При расхождении выставляет STOP.
 
-    `enforce=False` оставляет сверку информационной — режим репетиции, где
-    бумажные позиции заведомо не уходят брокеру (`shadow.json`).
+    `enforce=False` оставляет сверку информационной — для перекладки, где
+    расхождение не должно выставлять STOP.
     """
     response = broker.account(account)
     actual = positions_from_response(response.get("positions", response))

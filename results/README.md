@@ -3,7 +3,7 @@
 - `runs.csv` — журнал всех прогонов (через `algo.results.record`).
 - `paper.csv`, `paper-legacy.csv` — бумажный контур.
 - `health.json`, `alerts_seen.json` — состояние панели/алертов (рантайм, в git не коммитится).
-- `live.csv` + `infra/db/trades.db` — аудит заявок/сделок; `shadow.csv` — отдельная репетиция.
+- `live.csv` + `infra/db/trades.db` — аудит заявок/сделок; режимов репетиции нет (ADR 29.11).
 - `live_run.json` — сводка последнего прогона боя; `live_manual.log` — ручные прогоны.
 - `trading_toggle.jsonl` — аудит включения/выключения торговли из панели.
 - `market.db` (в `infra/db`) — бары M5/D1 для графика; персональные решения роботов лежат в `robots.db` → `robot_decisions`.

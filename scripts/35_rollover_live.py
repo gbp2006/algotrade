@@ -1,11 +1,10 @@
 """Перекладка квартальных позиций через OrderGateway.
 
-По умолчанию формы уходят на биржу; `--dry-run` — явная репетиция. `--arm`
-принят для совместимости и ничего не меняет (ADR 27.11). STOP_REAL, лок и
-лимиты действуют так же, как в ежедневном боевом раннере.
+Формы уходят на биржу; `--arm` принят для совместимости и ничего не меняет
+(ADR 27.11). STOP_REAL, лок и лимиты действуют так же, как в ежедневном боевом
+раннере.
 
 Запуск: ./run.sh rollover [--day YYYY-MM-DD]
-        ./run.sh rollover-dry [--day YYYY-MM-DD]
 """
 
 from __future__ import annotations
@@ -56,7 +55,6 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="перекладка квартальных контрактов")
     ap.add_argument("--arm", action="store_true",
                     help="устаревший флаг, принят для совместимости")
-    ap.add_argument("--dry-run", action="store_true", help="репетиция без отправки")
     ap.add_argument("--day", default=date.today().isoformat())
     ap.add_argument("--force-before", type=int, default=7,
                     help="переложиться за N календарных дней до экспирации")
@@ -99,7 +97,7 @@ def main(argv: list[str] | None = None) -> int:
                              "перекладка пропущена, нужна ручная сверка")
                 continue
             # Ролл — перекладка, а не новый бой: расхождение с брокером только
-            # логируем, STOP не выставляем (режим репетиции контура).
+            # логируем, STOP не выставляем.
             try:
                 issues = reconcile_guard(broker, model, account=acc_id,
                                          stop=STOP_REAL, enforce=False)
@@ -155,16 +153,16 @@ def main(argv: list[str] | None = None) -> int:
                         multiplier=inst.mult, min_step=inst.tick,
                         order_type=order_type, account=acc_id, pricing="roll")
                     res = gateway.submit(order, account=acc_id,
-                                         stop=STOP_REAL, dry_run=args.dry_run)
+                                         stop=STOP_REAL)
                     results[res.status] = results.get(res.status, 0) + 1
 
         SUMMARY.parent.mkdir(parents=True, exist_ok=True)
         SUMMARY.write_text(json.dumps({
-            "date": str(day), "armed": not args.dry_run, "dry_run": args.dry_run,
+            "date": str(day), "armed": True,
             "results": results, "notes": notes[:30],
         }, ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"rollover {day}: {sum(results.values())} ног, статусы {results}, "
-              f"{'dry-run' if args.dry_run else 'реальные заявки'}")
+              f"реальные заявки")
         return 0
     finally:
         pass  # локов больше нет; повторные заявки отсекает UNIQUE client_order_id

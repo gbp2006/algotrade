@@ -74,29 +74,15 @@ class TestRobotTemplates(unittest.TestCase):
         self.assertEqual(specs["prostushka"]["description"], "Почему торгуем: тренд")
         self.assertTrue(specs["prostushka"]["custom_description"])
 
-    def test_from_instance_and_clone(self):
-        inst = self._instance()
-        self.store.upsert_job(robot_schedule.default_schedule(inst))
-        data = rt.template_from_instance(inst, self.store, name="Простушка снимок")
-        data["id"] = "prostushka-snapshot"
-        self.store.create_template(data)
-        snap = self.store.get_template("prostushka-snapshot")
-        self.assertEqual(snap["source_instance_id"], "p-base")
-        self.assertEqual(snap["schedule"]["times"], ["13:50"])
-        clone = rt.clone_template(snap, "Простушка копия", self.store.get_template)
-        clone["id"] = "prostushka-copy"
+    def test_clone_template(self):
+        self._template()
+        original = self.store.get_template("prostushka-master")
+        clone = rt.clone_template(original, "Простушка копия", self.store.get_template)
         self.store.create_template(clone)
-        self.assertEqual(self.store.get_template("prostushka-copy")["origin_template_id"],
-                         "prostushka-snapshot")
-
-    def test_snapshot_drops_obsolete_params(self):
-        inst = self._instance()
-        inst["params"]["risk_vol"] = 0.02  # устаревший параметр после ADR 27.11
-        data = rt.template_from_instance(inst, self.store)
-        data["id"] = "prostushka-legacy"
-        self.store.create_template(data)
-        self.assertNotIn("risk_vol",
-                         self.store.get_template("prostushka-legacy")["params"])
+        saved = self.store.get_template(clone["id"])
+        self.assertEqual(saved["origin_template_id"], "prostushka-master")
+        self.assertEqual(saved["source_instance_id"], "")
+        self.assertEqual(saved["params"], original["params"])
 
     def test_deploy_to_accounts_keeps_template_and_rewrites_schedule(self):
         self.store.create_account({"id": "paper-1", "mode": "TEST", "capital": 200000})

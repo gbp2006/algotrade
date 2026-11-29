@@ -4,12 +4,10 @@
 управление — СТАРТ/СТОП робота и кнопка «Закрыть всё» в панели. Остаются
 STOP_REAL, лок от двойного прогона (держит панель), лимиты, экспирация и
 идемпотентность. Ошибка ключа/equity одного счёта пропускает только его.
-`--dry-run` — явная репетиция без отправки, `--arm` принят для совместимости
-со старыми командами заданий и ничего не меняет.
+`--arm` принят для совместимости со старыми командами заданий и ничего не меняет.
 
 Запуск:
     ./run.sh live-run --day 2026-11-27   # реальные заявки
-    ./run.sh live-dry --day 2026-11-27   # только planned
 """
 
 from __future__ import annotations
@@ -161,7 +159,7 @@ def write_summary(day, args, counts, settings, plans, notes, fills) -> None:
     """Сводка прогона пишется и при досрочном STOP — панель не должна видеть старый JSON."""
     SUMMARY.parent.mkdir(parents=True, exist_ok=True)
     SUMMARY.write_text(json.dumps({
-        "date": str(day), "armed": not args.dry_run, "dry_run": args.dry_run,
+        "date": str(day), "armed": True,
         "counts": counts,
         "robots": sorted(settings.robots),
         "accounts": sorted({acc for acc, _ in plans}),
@@ -174,8 +172,6 @@ def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="боевой контур (заявки уходят по заданию LIVE-робота)")
     ap.add_argument("--arm", action="store_true",
                     help="устаревший флаг, принят для совместимости и ничего не меняет")
-    ap.add_argument("--dry-run", action="store_true",
-                    help="явная репетиция: проверить всё, но не отправлять")
     ap.add_argument("--day", default=date.today().isoformat(),
                     help="дата решений из paper.csv (по умолчанию сегодня)")
     args = ap.parse_args(argv)
@@ -339,8 +335,7 @@ def main(argv: list[str] | None = None) -> int:
                         aborted = True
                         break
                     result = gateway.submit(order, account=acc_id,
-                                            stop=STOP_REAL,
-                                            dry_run=args.dry_run)
+                                            stop=STOP_REAL)
                     status, reason = result.status, result.reason
                     if result.sent and result.client_order_id:
                         paper_signals[result.client_order_id] = {
@@ -394,8 +389,8 @@ def main(argv: list[str] | None = None) -> int:
                              f"{type(exc).__name__}")
 
             # Позиция в панели — факт счёта после прогона, а не намерение.
-            # При недоступности API остаёмся на позиции до отправки (dry-run
-            # её не меняет); ошибка наблюдения не должна рушить сводку.
+            # При недоступности API остаёмся на прежней позиции; ошибка
+            # наблюдения не должна рушить сводку.
             try:
                 actual_now = broker_positions(broker, acc_id)
             except Exception:  # noqa: BLE001 — панель наблюдательная
@@ -415,7 +410,7 @@ def main(argv: list[str] | None = None) -> int:
         notes.extend(sync_live_runtime(RobotStore(), runtime_updates))
         write_summary(day, args, counts, settings, plans, notes, fills)
         print(f"live {day}: {sum(counts.values())} решений, статусы {counts}, "
-              f"{'dry-run' if args.dry_run else 'реальные заявки'}"
+              f"реальные заявки"
               f"{'; STOP — сводка записана' if aborted else ''}")
         return 2 if aborted else 0
     finally:

@@ -61,7 +61,6 @@ class TestHTTPApi(unittest.TestCase):
         self.patches = [
             mock.patch.object(api, "_default_store", self.store),
             mock.patch.object(api, "LIVE", d / "live.csv"),
-            mock.patch.object(api, "SHADOW", d / "shadow.json"),
             mock.patch.object(api, "HEALTH", d / "health.json"),
             mock.patch.object(api, "STOP", d / "STOP"),
             mock.patch.object(api, "STOP_REAL", d / "STOP_REAL"),
@@ -141,7 +140,7 @@ class TestHTTPApi(unittest.TestCase):
         # Прямые ссылки всех разделов: панель сама меняет URL на /portfolio,
         # /charts и т.д. — обновление страницы не должно давать 404.
         paths = ("/", "/trade", "/robots", "/accounts", "/health", "/ui",
-                 "/portfolio", "/charts", "/library", "/simulation", "/history",
+                 "/portfolio", "/charts", "/library", "/history",
                  "/logs", "/ui/logs", "/ui/charts")
         for path in paths:
             status, html = request(web_app.app, "GET", path)

@@ -5,7 +5,7 @@ CSV ``results/live.csv`` остаётся человекочитаемым зе�
 
 * ``client_order_id UNIQUE`` — идемпотентность на уровне БД, а не линейный
   поиск по всему файлу;
-* ``order_events`` — история смены статусов (planned → sent → filled …);
+* ``order_events`` — история смены статусов (в старых журналах planned → sent → filled …);
 * ``trades`` — фактические исполнения брокера, если они доступны;
 * WAL-режим — журнал можно читать, пока раннер пишет;
 * ``backup()`` — консистентная копия на диском за годы, без простоя.
@@ -84,13 +84,13 @@ def connect(path: Path | None = None) -> Iterator[sqlite3.Connection]:
 
 
 # Статусы, при которых заявка могла уйти брокеру: повторная отправка с тем же
-# client_id запрещена. `planned` (dry-run), `rejected`, `blocked` и `error`
-# означают, что заявки на бирже нет — повтор разрешён.
+# client_id запрещена. `planned` осталось только в старых записях; `rejected`,
+# `blocked` и `error` означают, что заявки на бирже нет — повтор разрешён.
 ACTIVE_STATUSES = ("sent", "filled", "partial", "uncertain")
 
 
 def exists(client_order_id: str, path: Path | None = None) -> bool:
-    """Была ли когда-либо запись с таким ключом (включая репетиции)."""
+    """Была ли когда-либо запись с таким ключом (включая старые черновики)."""
     with connect(path) as c:
         return c.execute("SELECT 1 FROM orders WHERE client_order_id=?",
                          (client_order_id,)).fetchone() is not None
@@ -110,8 +110,8 @@ def append(row: dict[str, Any], path: Path | None = None) -> bool:
     """Записать статус заявки. False = реальная заявка уже была (дубль).
 
     UNIQUE по `client_order_id` сохраняет одну строку на решение. Если решение
-    уже записано как `planned`/`rejected`/`blocked`/`error`, повторный проход
-    ОБНОВЛЯЕТ строку до нового статуса (dry-run → боевая отправка), а не
+    уже записано как `rejected`/`blocked`/`error` (или `planned` в старом
+    журнале), повторный проход ОБНОВЛЯЕТ строку до нового статуса, а не
     отбрасывается. Переход из активного статуса запрещён.
     """
     cid = str(row.get("client_order_id") or "")

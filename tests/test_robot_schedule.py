@@ -62,7 +62,7 @@ class TestFundSlotRegime(unittest.TestCase):
                "store": None, "capital": 50_000}
         from unittest import mock
         with mock.patch.object(pos, "_context", return_value=ctx):
-            result = pos.mm_rebalance(None, "fund-1", dry_run=True, regime="OnlyClose")
+            result = pos.mm_rebalance(None, "fund-1", regime="OnlyClose")
         self.assertTrue(result["ok"])
         self.assertEqual(result["closed"], 0)
 

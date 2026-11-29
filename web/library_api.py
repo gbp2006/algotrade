@@ -108,23 +108,6 @@ def delete_template(tid: str, store: RobotStore = Depends(get_store)):
         _fail(exc)
 
 
-@router.post("/library/templates/from-instance/{iid}", status_code=201)
-def template_from_instance(iid: str, payload: dict,
-                           store: RobotStore = Depends(get_store)):
-    instance = store.get_instance(iid)
-    if instance is None:
-        raise HTTPException(404, f"нет инстанса {iid}")
-    data = rt.template_from_instance(
-        instance, store, name=str((payload or {}).get("name") or ""))
-    data["id"] = generated_id(
-        data["name"], f"{data['spec_id']}-{iid}",
-        lambda iid_: store.get_template(iid_) is not None)
-    try:
-        return store.create_template(data)
-    except (StoreError, ValueError) as exc:
-        _fail(exc)
-
-
 @router.post("/library/templates/{tid}/clone", status_code=201)
 def clone_template(tid: str, payload: dict,
                    store: RobotStore = Depends(get_store)):

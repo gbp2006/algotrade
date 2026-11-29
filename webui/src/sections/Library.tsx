@@ -73,17 +73,6 @@ export function Library() {
     onSuccess: () => { setNotice('Описание алгоритма сохранено'); refresh(); },
   });
 
-  const fromInstance = useMutation({
-    mutationFn: ({ iid, name }: { iid: string; name: string }) =>
-      api.templateFromInstance(iid, name),
-    onSuccess: (data) => {
-      setTab('templates');
-      setDraft(draftFromTemplate(data));
-      setNotice(`Снят снапшот робота ${data.source_instance_id}`);
-      refresh();
-    },
-  });
-
   const clone = useMutation({
     mutationFn: ({ id, name }: { id: string; name: string }) => api.cloneTemplate(id, name),
     onSuccess: (data) => {
@@ -178,11 +167,6 @@ export function Library() {
                   </button>
                 </div>;
               })}
-            </div>
-            <div className="mt-3 border-t border-line pt-3">
-              <p className="mb-2 text-xs text-muted">Сохранить работающего робота как шаблон:</p>
-              <FromRobotForm disabled={fromInstance.isPending}
-                onSave={(iid, name) => fromInstance.mutate({ iid, name })} />
             </div>
           </Card>
         </TabPanel>
@@ -318,25 +302,4 @@ export function Library() {
         onCancel={() => setDeleteId(null)} onConfirm={() => remove.mutate(deleteId)} />}
     </div>
   );
-}
-
-function FromRobotForm({ disabled, onSave }: {
-  disabled: boolean; onSave: (iid: string, name: string) => void;
-}) {
-  const robots = useQuery({ queryKey: keys.robots, queryFn: () => api.robots() });
-  const [iid, setIid] = useState('');
-  const [name, setName] = useState('');
-  return <div className="flex flex-wrap items-end gap-2">
-    <label className="text-xs">Робот
-      <select className="input mt-1" value={iid} onChange={(e) => setIid(e.target.value)}>
-        <option value="">выберите робота</option>
-        {(robots.data ?? []).map((r) => <option key={r.id} value={r.id}>{r.id}</option>)}
-      </select>
-    </label>
-    <label className="text-xs">Имя шаблона
-      <input className="input mt-1" value={name} onChange={(e) => setName(e.target.value)} />
-    </label>
-    <button className="btn" disabled={disabled || !iid}
-      onClick={() => onSave(iid, name)}>Сохранить в библиотеку</button>
-  </div>;
 }

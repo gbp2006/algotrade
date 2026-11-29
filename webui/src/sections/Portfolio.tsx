@@ -40,7 +40,6 @@ export function Portfolio() {
   const totalPnl = (data?.real ?? []).flatMap((a) => a.positions)
     .reduce((s, p) => s + p.pnl, 0);
   const totalEquity = (data?.real ?? []).reduce((s, a) => s + (a.equity ?? 0), 0);
-  const virtual = (data?.virtual ?? []).reduce((s, v) => s + (v.equity ?? 0), 0);
 
   // Все хуки вызываются до раннего return — иначе порядок хуков ломается.
   const positions = useMemo<PositionRow[]>(() => {
@@ -49,12 +48,6 @@ export function Portfolio() {
       for (const p of acc.positions) {
         rows.push({ symbol: p.symbol, account: acc.label, source: 'Ручная',
           qty: p.qty, pnl: p.pnl, share: 0 });
-      }
-    }
-    for (const v of data?.virtual ?? []) {
-      if (v.position) {
-        rows.push({ symbol: v.id, account: v.id, source: 'Робот',
-          qty: v.position, pnl: 0, share: 0 });
       }
     }
     return rows.map((row) => ({ ...row, share: totalEquity ? row.qty / totalEquity * 100 : 0 }));
@@ -83,7 +76,6 @@ export function Portfolio() {
     <div>
       <div className="flex flex-wrap gap-3">
         <Kpi label="Equity реальных" value={`${money(totalEquity)} ₽`} />
-        <Kpi label="Бумажный капитал" value={`${money(virtual)} ₽`} hint="не деньги на счёте" />
         <Kpi label="PnL позиций" value={`${signed(totalPnl)} ₽`} />
         <Kpi label="Текущая DD" value={percent(metrics?.current_dd)} />
         <Kpi label="Макс. DD" value={percent(metrics?.max_dd)} />

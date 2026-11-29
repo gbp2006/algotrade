@@ -3,7 +3,7 @@ import { useState } from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { api, keys } from '../lib/api';
 import { money, time } from '../lib/format';
-import type { CashFlowPreview, CashFlowRow, LotImpact } from '../lib/types';
+import type { CashFlowRow } from '../lib/types';
 import { useUi } from '../store/ui';
 import {
   Badge, Card, ConfirmDialog, DataTable, ErrorBox, FormDialog, Loading, TabPanel, Tabs,
@@ -12,7 +12,7 @@ import {
 const tabs = [
   { id: 'list', label: 'Счета' },
   { id: 'connections', label: 'Брокеры и коннекторы' },
-  { id: 'flows', label: 'Операции и предпросмотр' },
+  { id: 'flows', label: 'Операции' },
 ];
 
 interface AccountRow {
@@ -32,10 +32,6 @@ export function Accounts() {
   const accountId = useUi((s) => s.accountId);
   const setAccount = useUi((s) => s.setAccount);
   const queryClient = useQueryClient();
-  const [kind, setKind] = useState('DEPOSIT');
-  const [amount, setAmount] = useState(100_000);
-  const [robotId, setRobotId] = useState('');
-  const [confirmKey, setConfirmKey] = useState<string | null>(null);
   const [newId, setNewId] = useState('');
   const [newLabel, setNewLabel] = useState('');
   const [newMode, setNewMode] = useState('TEST');
@@ -79,13 +75,6 @@ export function Accounts() {
       void queryClient.invalidateQueries({ queryKey: ['service-key'] });
     },
   });
-  const preview = useMutation({
-    mutationFn: () => api.preview({
-      account_id: accountId, type: kind, amount, live: false,
-      robots: [{ robot_id: robotId || 'paper-1', name: robotId || 'Робот',
-        price: 12.29, exposure: 2.0 }],
-    }),
-  });
   const sync = useMutation({
     mutationFn: () => api.sync({}),
     onSuccess: () => {
@@ -93,16 +82,6 @@ export function Accounts() {
       void queryClient.invalidateQueries({ queryKey: keys.flows(accountId) });
     },
   });
-  const apply = useMutation({
-    mutationFn: (key: string) => api.applyFlow({
-      instance_id: robotId || 'paper-1', type: kind, amount, client_key: key,
-    }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: keys.analytics });
-      setConfirmKey(null);
-    },
-  });
-
   const invalidateAccounts = () => {
     void queryClient.invalidateQueries({ queryKey: keys.accounts });
     void queryClient.invalidateQueries({ queryKey: keys.analytics });
@@ -237,13 +216,6 @@ export function Accounts() {
     { header: 'Источник', cell: ({ row }) => row.original.source },
   ];
 
-  const impactColumns: ColumnDef<LotImpact, unknown>[] = [
-    { header: 'Робот', cell: ({ row }) => row.original.name },
-    { header: 'Лот до → после', cell: ({ row }) => <span className="num">{row.original.lots_before} → {row.original.lots_after}</span> },
-    { header: 'Статус', cell: ({ row }) => row.original.status },
-    { header: 'Примечание', cell: ({ row }) => row.original.note || '—' },
-  ];
-
   return (
     <div>
       <div className="flex flex-wrap items-center gap-2">
@@ -331,7 +303,7 @@ export function Accounts() {
           </Card>
           <Card title="Сервисный ключ" className="mt-4">
             <p className="text-[11px] text-muted">
-              Используется каталогом инструментов, добором данных и shadow-проверкой.
+              Используется каталогом инструментов и добором данных.
               Рабочий ключ счёта задаётся в таблице счетов. Секрет пишется только в `auth.json`.
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
@@ -360,46 +332,10 @@ export function Accounts() {
           </Card>
         </TabPanel>
         <TabPanel value="flows">
-          <Card title="Предпросмотр операции">
-            <div className="grid gap-3 md:grid-cols-4">
-              <label className="text-xs">Робот
-                <select className="input mt-1" value={robotId} onChange={(e) => setRobotId(e.target.value)}>
-                  <option value="">По умолчанию</option>
-                  {(analytics.data?.virtual ?? []).map((v) => (
-                    <option key={v.id} value={v.id}>{v.label}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="text-xs">Операция
-                <select className="input mt-1" value={kind} onChange={(e) => setKind(e.target.value)}>
-                  <option value="DEPOSIT">Пополнение</option>
-                  <option value="WITHDRAWAL">Снятие</option>
-                </select>
-              </label>
-              <label className="text-xs">Сумма, ₽
-                <input className="input mt-1" type="number" value={amount}
-                  onChange={(e) => setAmount(Number(e.target.value))} />
-              </label>
-              <div className="flex items-end gap-2">
-                <button className="btn" onClick={() => preview.mutate()}>Рассчитать</button>
-                <button className="btn-primary" onClick={() => setConfirmKey(`${kind}:${amount}:${Date.now()}`)}
-                  disabled={!preview.data?.valid}>Применить к виртуальному</button>
-              </div>
-            </div>
-            {preview.error && <div className="mt-3"><ErrorBox error={preview.error} /></div>}
-            {preview.data && <Preview data={preview.data} columns={impactColumns} />}
-          </Card>
-          <Card title="История операций" className="mt-4">
+          <Card title="История операций">
             <DataTable data={flows.data?.items ?? []} columns={flowColumns}
               empty="Операций пока нет" />
           </Card>
-          <ConfirmDialog
-            open={confirmKey !== null}
-            title="Подтверждение операции"
-            message="Изменение баланса применяется только к виртуальному роботу. Для LIVE деньги меняет брокер, панель лишь фиксирует обнаруженную операцию."
-            onCancel={() => setConfirmKey(null)}
-            onConfirm={() => { if (confirmKey) apply.mutate(confirmKey); }}
-          />
         </TabPanel>
       </Tabs>
 
@@ -463,19 +399,4 @@ function NoticeBar({ text, onClose }: { text: string; onClose: () => void }) {
   return <div className="mb-2 rounded-lg border border-line bg-elevated p-2 text-xs">
     {text} <button className="btn ml-2" onClick={onClose}>Закрыть</button>
   </div>;
-}
-
-function Preview({ data, columns }: {
-  data: CashFlowPreview; columns: ColumnDef<LotImpact, unknown>[];
-}) {
-  return (
-    <div className="mt-4">
-      <div className="num mb-2 text-xs">
-        Баланс: {money(data.flow.balance_before)} → {money(data.flow.balance_after)} ₽
-      </div>
-      {data.validation.errors.map((message) => <div key={message} className="text-xs text-loss">{message}</div>)}
-      {data.validation.warnings.map((message) => <div key={message} className="text-xs text-warn">{message}</div>)}
-      <DataTable data={data.impact} columns={columns} />
-    </div>
-  );
 }

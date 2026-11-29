@@ -1,5 +1,5 @@
 import type {
-  Analytics, CashFlowPreview, CashFlowRow, EquityResponse, Health,
+  Analytics, CashFlowRow, EquityResponse, Health,
   InstanceEvent, LogItem, ParamVersion, Robot, RobotTemplate, RuntimeState, Spec,
 } from './types';
 
@@ -43,9 +43,7 @@ export const api = {
     `/api/portfolio/equity?limit=1000${accountId ? `&account_id=${encodeURIComponent(accountId)}` : ''}`),
   flows: (accountId = '') => get<{ items: CashFlowRow[] }>(
     `/api/cash-flows?limit=200${accountId ? `&account_id=${encodeURIComponent(accountId)}` : ''}`),
-  preview: (payload: Record<string, unknown>) => post<CashFlowPreview>('/api/cash-flows/preview', payload),
   sync: (payload: Record<string, unknown> = {}) => post<{ items: unknown[]; needs_report: string[] }>('/api/cash-flows/sync', payload),
-  applyFlow: (payload: Record<string, unknown>) => post<{ applied: boolean; capital_after?: number; key: string }>('/api/cash-flows', payload),
   createInstance: (payload: Record<string, unknown>) => post<Robot>('/api/instances', payload),
   robot: (id: string) => get<Robot>(`/api/instances/${encodeURIComponent(id)}`),
   instanceAction: (id: string, action: string) =>
@@ -74,8 +72,6 @@ export const api = {
     patchRequest<RobotTemplate>(`/api/library/templates/${encodeURIComponent(id)}`, payload),
   deleteTemplate: (id: string) =>
     del<{ deleted: string }>(`/api/library/templates/${encodeURIComponent(id)}`),
-  templateFromInstance: (iid: string, name: string) =>
-    post<RobotTemplate>(`/api/library/templates/from-instance/${encodeURIComponent(iid)}`, { name }),
   cloneTemplate: (id: string, name: string) =>
     post<RobotTemplate>(`/api/library/templates/${encodeURIComponent(id)}/clone`, { name }),
   deployTemplate: (id: string, accounts: string[]) =>
@@ -129,14 +125,13 @@ export const api = {
   }>('/api/trading/toggle', { enabled }),
 
   // Боевой контур: ручной прогон, состояние, заявки, STOP.
-  liveRun: (dryRun: boolean, day?: string) => post<{
+  liveRun: () => post<{
     ok: boolean; stdout: string; summary: Record<string, unknown>;
-  }>('/api/live-run', { dry_run: dryRun, day }),
+  }>('/api/live-run', {}),
   liveState: () => get<Record<string, unknown>>('/api/live-state'),
   liveOrders: () => get<Record<string, unknown>[] | { items: Record<string, unknown>[] }>('/api/live-orders'),
   stopReal: (action: 'set' | 'clear') =>
     post<{ stop_real: boolean }>('/api/stop-real', { action }),
-  stopPaper: () => post<{ stop: boolean }>('/api/stop', {}),
   closeAll: (account: string) => post<{
     ok: boolean;
     account: string;

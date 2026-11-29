@@ -134,9 +134,10 @@ cd ~/algotrading
 `--delete` **не применяется**: на WSL живут `.env`, архив, БД и журналы,
 которых нет в песочнице. Адрес задаётся `ALGO_WSL`/`ALGO_WSL_DIR`.
 
-Расписание: `algotrading-daily.timer` — будни **13:55 МСК** (`paper-live` +
-`update`), `algotrading-morning.timer` — 10:25, `algotrading-friday.timer` —
-пт 18:45, `algotrading-update-live.timer` — каждые 10 минут. Логи — в `results/`.
+На WSL осталось четыре юнита: `algotrading-web.service`, `algotrading-scheduler.service`,
+`algotrading-update-live.timer` (каждые 10 минут) и `algotrading-backup.timer` (03:00).
+Учебные таймеры `daily`/`morning`/`friday`/`channel`/`shadow` удалены (ADR 29.11):
+учебные прогоны идут на десктопе. Логи — в `results/`.
 Управлять можно только из root: `wsl -u root` на Windows (или через WinRM).
 
 Проверка после перезагрузки Windows: задача «WSL Algo Boot» поднимает WSL и sshd.
@@ -169,8 +170,10 @@ FINAM_ACCOUNT=2102993
 ```bash
 ./run.sh paper-live   # записать сигналы (10:25 — выходы, 13:55 — решения)
 ./run.sh report       # метрики по журналу: дни, сделки, P&L, DD
-./run.sh shadow       # репетиция: плановые заявки в shadow.csv, без отправки
 ```
+
+Учебные прогоны идут на десктопе, без панели; режимов репетиции заявок нет
+(ADR 29.11).
 
 Сравнивать конфигурации между собой за месяц нельзя — при 6 вариантах лучшая
 выходит случайно. Нужен разбор — считайте расхождения локально по журналам.

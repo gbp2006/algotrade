@@ -335,10 +335,12 @@ class TestApiViews(unittest.TestCase):
         if not path.exists():
             self.skipTest("исходники UI не входят в whitelist деплоя WSL")
         src = path.read_text(encoding="utf-8")
-        self.assertIn("register('name')", src)
-        self.assertNotIn("register('id')", src)
-        self.assertIn("z.enum", src)  # валидация Zod вместо ручного ввода id
+        self.assertIn("Мои роботы", src)
+        self.assertIn("Прогон сейчас", src)
         self.assertIn("сигнал:", src)  # живой робот показывает источник сигнала
+        self.assertNotIn("Проверить бой", src)
+        self.assertNotIn("dry-run", src)
+        self.assertNotIn("register('id')", src)
 
     def test_backtest_preview(self):
         r = api.backtest_preview_view({
@@ -362,7 +364,7 @@ class TestApiViews(unittest.TestCase):
             stop_real = root / "STOP_REAL"
             with mock.patch.multiple(
                     api, LIVE=live, PAPER=root / "paper.csv",
-                    HEALTH=root / "health.json", SHADOW=root / "shadow.json",
+                    HEALTH=root / "health.json",
                     ROLLOVER=root / "rollover.json", STOP=root / "STOP",
                     STOP_REAL=stop_real):
                 orders = api.live_orders_view()
@@ -391,16 +393,16 @@ class TestPanelSafety(unittest.TestCase):
                 path.write_text('{"ok": true}', encoding="utf-8")
                 self.assertEqual(web_app.read_health(), {"ok": True})
 
-    def test_ui_does_not_claim_live_when_only_paper(self):
+    def test_ui_has_no_paper_mode(self):
         path = (Path(__file__).resolve().parent.parent / "webui" / "src"
                 / "App.tsx")
         if not path.exists():
             self.skipTest("исходники UI не входят в whitelist деплоя WSL")
         src = path.read_text(encoding="utf-8")
-        self.assertIn("TEST", src)
-        self.assertIn("LIVE", src)
-        self.assertIn("Тестовые", src)
         self.assertIn("Боевые", src)
+        self.assertNotIn("Тестовые", src)
+        self.assertNotIn("simulation", src)
+        self.assertNotIn("STOP бумаги", src)
 
 
 if __name__ == "__main__":

@@ -1,103 +1,26 @@
-import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 import { useEffect, useState } from 'react';
-import { useForm } from 'react-hook-form';
-import { z } from 'zod';
 import { api, keys } from '../lib/api';
 import { money, time } from '../lib/format';
-import { fundActionText, instrumentActionText, instrumentStatsText } from '../lib/resultText';
+import { fundActionText } from '../lib/resultText';
 import { robotEquity } from '../lib/robotEquity';
-import type { CashFlowPreview, Robot, RuntimeState } from '../lib/types';
+import type { Robot, RuntimeState } from '../lib/types';
 import { useUi } from '../store/ui';
 import {
   Badge, Card, DataTable, ErrorBox, Loading,
   TabPanel, Tabs,
 } from '../components/ui';
 
-const schema = z.object({
-  name: z.string().min(1, 'Укажите имя робота'),
-  description: z.string(),
-  spec_id: z.string().min(1, 'Выберите алгоритм'),
-  instrument: z.string().min(1, 'Укажите инструмент'),
-  mode: z.enum(['paper', 'live']),
-  account: z.string(),
-  exposure: z.coerce.number().min(0.1).max(10),
-  sizing_mode: z.enum(['PERCENT', 'FIXED', 'STEPPED']),
-  sizing_value: z.coerce.number().min(0),
-  reaction: z.enum(['IMMEDIATE', 'AFTER_CLOSE', 'SMOOTHED']),
-  smoothing_pct: z.coerce.number().min(0).max(100),
-  on_insufficient: z.enum(['PAUSE', 'MIN_LOT', 'SKIP']),
-  min_lots: z.coerce.number().int().min(1).max(1000),
-  max_lots: z.coerce.number().int().min(1).max(10000),
-  capital: z.coerce.number().min(0),
-  pricing: z.string(),
-  trade_on_expiry: z.boolean(),
-  params: z.record(z.union([z.string(), z.number(), z.boolean()])),
-});
-type RobotForm = z.infer<typeof schema>;
-
 interface RobotRow extends Robot {
   position: number | null;
   equity: number | null;
 }
 
-// Человеческие подписи параметров алгоритмов вместо сырых ключей из API.
-const PARAM_LABELS: Record<string, string> = {
-  regime: 'Режим работы',
-  symbol: 'Тикер фонда',
-  min_balance: 'Минимальный остаток денег, ₽',
-  allowed_spread_pct: 'Предельный спред, %',
-  time_buy: 'Время покупки, МСК',
-  time_sell: 'Время продажи, МСК',
-  trade_mon: 'Покупать в понедельник',
-  trade_tue: 'Покупать во вторник',
-  trade_wed: 'Покупать в среду',
-  trade_thu: 'Покупать в четверг',
-  trade_fri: 'Покупать в пятницу',
-  trade_sat: 'Покупать в субботу',
-  trade_sun: 'Покупать в воскресенье',
-  reserve_pct: 'Резерв, % от капитала',
-  reserve_abs: 'Резерв, ₽ (не меньше)',
-  min_trade: 'Минимальная сделка, ₽',
-  max_units: 'Максимум паёв в портфеле',
-  max_qty: 'Лимит паёв на заявку, штук',
-  max_exposure: 'Лимит номинала, доля капитала',
-  max_quote_age_sec: 'Максимальный возраст котировки, сек',
-  pricing: 'Режим цены',
-  ma_window: 'Окно скользящей средней',
-  entry: 'Время входа, МСК',
-  entry_time: 'Время входа, МСК',
-  exit_time: 'Время выхода, МСК',
-  filter_bars: 'Фильтр: баров против тренда',
-  allow_short: 'Разрешить короткие позиции',
-  short_friday: 'Разрешить шорт в пятницу',
-  ref: 'Время репера, МСК',
-  long_off: 'Порог входа в лонг, %',
-  short_off: 'Порог входа в шорт, %',
-  hold: 'Время удержания',
-  close_friday: 'Закрывать перед выходными',
-};
-
-const WEEKDAYS = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
-
-const REGIME_OPTIONS = [
-  { value: 'Off', label: 'Выключен' },
-  { value: 'TwiceADay', label: 'Дважды в день: покупка и продажа' },
-  { value: 'OnceADay', label: 'Один раз в день' },
-  { value: 'OnlyClose', label: 'Только закрытие позиции' },
-];
-
-const paramLabel = (key: string): string =>
-  PARAM_LABELS[key] ?? key.replace(/_/g, ' ');
-
 const tabs = [
   { id: 'mine', label: 'Мои роботы' },
-  { id: 'instruments', label: 'Инструменты' },
-  { id: 'templates', label: 'Алгоритмы' },
-  { id: 'wizard', label: 'Мастер робота' },
-  { id: 'history', label: 'Дневник изменений' },
-  { id: 'versions', label: 'Версии параметров' },
+  { id: 'schedule', label: 'Расписание' },
+  { id: 'history', label: 'Дневник' },
 ];
 
 export function Robots() {
@@ -106,25 +29,19 @@ export function Robots() {
   const mode = useUi((s) => s.mode);
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState('');
-  const [calcAmount, setCalcAmount] = useState(100_000);
-  const [calcKind, setCalcKind] = useState('DEPOSIT');
   const [historyId, setHistoryId] = useState('');
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editingSource, setEditingSource] = useState('');
-  const [instSearch, setInstSearch] = useState('');
   const [job, setJob] = useState({ id: '', command: '', times: '', note: '' });
-  const [scheduleDraft, setScheduleDraft] = useState<Record<string, unknown>>({});
-  const [versionId, setVersionId] = useState('');
 
   // Удалённые вкладки не должны оставаться в сохранённом состоянии UI.
   useEffect(() => {
-    if (tab === 'schedule' || tab === 'robot-schedule' || tab === 'live') setTab('mine');
+    if (['instruments', 'templates', 'wizard', 'versions', 'robot-schedule', 'live'].includes(tab)) {
+      setTab('mine');
+    }
   }, [tab, setTab]);
 
   const robots = useQuery({ queryKey: keys.robots, queryFn: () => api.robots(), refetchInterval: 30_000 });
   const runtime = useQuery({ queryKey: keys.runtime, queryFn: api.runtime, refetchInterval: 30_000 });
   const analytics = useQuery({ queryKey: keys.analytics, queryFn: api.analytics, refetchInterval: 30_000 });
-  const specs = useQuery({ queryKey: keys.specs, queryFn: api.specs });
   const accounts = useQuery({ queryKey: keys.accounts, queryFn: api.accounts });
   const changes = useQuery({
     queryKey: ['robot-history', historyId],
@@ -136,19 +53,6 @@ export function Robots() {
     queryFn: () => api.instanceDecisions(historyId),
     enabled: Boolean(historyId),
     refetchInterval: 30_000,
-  });
-  const favs = useQuery({
-    queryKey: ['instrument-favorites'], queryFn: api.instrumentFavorites,
-    enabled: tab === 'instruments',
-  });
-  const instStats = useQuery({
-    queryKey: ['instrument-stats'], queryFn: api.instrumentStats,
-    enabled: tab === 'instruments',
-  });
-  const found = useQuery({
-    queryKey: ['instrument-search', instSearch],
-    queryFn: () => api.instruments(instSearch),
-    enabled: tab === 'instruments' && instSearch.trim().length > 0,
   });
   const jobs = useQuery({
     queryKey: ['scheduler-jobs'], queryFn: api.schedulerJobs, enabled: tab === 'schedule',
@@ -167,40 +71,9 @@ export function Robots() {
     onError: (error) => setNotice(`Ошибка фонда: ${error.message}`),
   });
   const liveRun = useMutation({
-    mutationFn: ({ dryRun, day }: { dryRun: boolean; day?: string }) => api.liveRun(dryRun, day),
+    mutationFn: () => api.liveRun(),
     onSuccess: (data) => { setNotice(data.stdout || 'прогон завершён'); refreshAll(); },
     onError: (error) => setNotice(`Ошибка прогона: ${error.message}`),
-  });
-  const instrument = useMutation({
-    mutationFn: ({ symbol, action }: { symbol: string; action: 'fav' | 'params' | 'refresh' | 'liquid' }) => {
-      if (action === 'fav') return api.instrumentFavorite(symbol);
-      if (action === 'params') return api.instrumentParams(symbol);
-      if (action === 'liquid') return api.instrumentRefreshLiquid();
-      return api.instrumentRefresh();
-    },
-    onSuccess: (data, variables) => {
-      setNotice(instrumentActionText(variables.action, data));
-      void queryClient.invalidateQueries({ queryKey: ['instrument-favorites'] });
-      void queryClient.invalidateQueries({ queryKey: ['instrument-stats'] });
-    },
-  });
-  // Расписание редактируется только внутри настроек конкретного робота.
-  const scheduleEdit = useQuery({
-    queryKey: ['robot-schedule', editingId],
-    queryFn: () => api.schedule(editingId ?? ''),
-    enabled: Boolean(editingId),
-  });
-  useEffect(() => {
-    if (scheduleEdit.data) setScheduleDraft(scheduleEdit.data);
-  }, [scheduleEdit.data]);
-  const scheduleSave = useMutation({
-    mutationFn: ({ id, payload }: { id: string; payload: Record<string, unknown> }) =>
-      api.scheduleSave(id, payload),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['robot-schedules'] });
-      void queryClient.invalidateQueries({ queryKey: ['robot-schedule'] });
-    },
-    onError: (error) => setNotice(`Ошибка расписания: ${error.message}`),
   });
   const schedulerMut = useMutation({
     mutationFn: ({ action, id }: { action: 'create' | 'delete'; id?: string }) =>
@@ -215,119 +88,11 @@ export function Robots() {
       void queryClient.invalidateQueries({ queryKey: ['scheduler-runs'] });
     },
   });
-
-  const form = useForm<RobotForm>({
-    resolver: zodResolver(schema),
-    defaultValues: {
-      name: '', description: '', spec_id: 'prostushka', instrument: 'CNY', mode: 'paper',
-      account: '', exposure: 2, sizing_mode: 'PERCENT', sizing_value: 200,
-      reaction: 'IMMEDIATE', smoothing_pct: 5, on_insufficient: 'PAUSE',
-      min_lots: 1, max_lots: 100, capital: 200000,
-      pricing: '', trade_on_expiry: false, params: {},
-    },
-  });
-
-  // Параметры алгоритма зависят от выбранного шаблона — не одни и те же для всех.
-  const specId = form.watch('spec_id');
-  const currentSpec = (specs.data ?? []).find((item) => item.id === specId);
-  useEffect(() => {
-    const spec = (specs.data ?? []).find((item) => item.id === specId);
-    if (spec) form.setValue('params', { ...spec.defaults }, { shouldValidate: true });
-  }, [specId, specs.data, form]);
-
-  const startEdit = async (id: string) => {
-    const robot = await api.robot(id);
-    form.reset({
-      name: robot.note || robot.id,
-      description: robot.description ?? '',
-      spec_id: robot.spec_id,
-      instrument: robot.instrument,
-      mode: robot.mode === 'live' ? 'live' : 'paper',
-      account: robot.account ?? '',
-      exposure: Number(robot.exposure ?? 2),
-      sizing_mode: 'PERCENT', sizing_value: Number(robot.exposure ?? 2) * 100,
-      reaction: 'IMMEDIATE', smoothing_pct: 5, on_insufficient: 'PAUSE',
-      min_lots: 1, max_lots: Number(robot.max_qty ?? 100),
-      capital: Number(robot.capital ?? 200000),
-      pricing: robot.pricing ?? '',
-      trade_on_expiry: !!robot.trade_on_expiry,
-      // Новые поля spec (например, лимиты фонда) должны появиться и у старых роботов.
-      params: { ...((specs.data ?? []).find((s) => s.id === robot.spec_id)?.defaults ?? {}),
-                ...(robot.params ?? {}) },
-    });
-    setEditingId(id);
-    setEditingSource(robot.source_config || '');
-    setTab('wizard');
-  };
-
-  const create = useMutation({
-    mutationFn: (payload: Record<string, unknown>) => api.createInstance(payload),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: keys.robots });
-      setEditingSource('');
-      setTab('mine');
-    },
-  });
   const action = useMutation({
     mutationFn: ({ id, name }: { id: string; name: string }) => api.instanceAction(id, name),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: keys.robots }),
     // Раньше ошибка старта (например, отсутствующий pricing) пропадала молча.
     onError: (error) => setNotice(`Ошибка действия робота: ${error.message}`),
-  });
-  const saveToLibrary = useMutation({
-    mutationFn: (id: string) => api.templateFromInstance(id, ''),
-    onSuccess: (template) => setNotice(`Шаблон «${template.name}» сохранён в Библиотеке`),
-    onError: (error) => setNotice(`Ошибка сохранения шаблона: ${error.message}`),
-  });
-  const versions = useQuery({
-    queryKey: ['param-versions', versionId],
-    queryFn: () => api.instanceVersions(versionId),
-    enabled: !!versionId,
-  });
-  const restore = useMutation({
-    mutationFn: (version: number) => api.restoreVersion(versionId, version),
-    onSuccess: () => {
-      setNotice('Версия параметров возвращена; робот на паузе — запустите его вручную');
-      void queryClient.invalidateQueries({ queryKey: keys.robots });
-      void queryClient.invalidateQueries({ queryKey: ['param-versions', versionId] });
-    },
-  });
-  const calc = useMutation({
-    mutationFn: () => {
-      const values = form.getValues();
-      // Для существующего робота берём реальную цену и equity из runtime_state,
-      // а не фиктивные 12.29 / 200 000.
-      const current = editingId ? robots.data?.find((item) => item.id === editingId) : undefined;
-      const state = editingId
-        ? runtime.data?.find((item) => item.instance_id === editingId) : undefined;
-      return api.preview({
-        type: calcKind, amount: calcAmount,
-        balance_before: robotEquity(
-          current ?? { id: values.name || 'новый-робот', mode: 'live', account: values.account },
-          state, analytics.data) ?? 200_000,
-        live: current?.mode === 'live',
-        robots: [{
-          robot_id: current?.id || values.name || 'новый-робот',
-          name: values.name || current?.note || 'Новый робот',
-          price: state?.last_price ?? 12.29,
-          exposure: values.sizing_mode === 'PERCENT'
-            ? values.sizing_value / 100 : values.exposure,
-          reaction: values.reaction, smoothing_pct: values.smoothing_pct,
-          min_lots: values.min_lots, max_lots: values.max_lots,
-          on_insufficient: values.on_insufficient,
-        }],
-      });
-    },
-  });
-  const edit = useMutation({
-    mutationFn: ({ id, payload }: { id: string; payload: Record<string, unknown> }) =>
-      api.updateInstance(id, payload),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: keys.robots });
-      setEditingId(null);
-      setEditingSource('');
-      setTab('mine');
-    },
   });
   const trade = useMutation({
     mutationFn: ({ id, start }: { id: string; start: boolean }) =>
@@ -354,9 +119,6 @@ export function Robots() {
 
   if (robots.isLoading) return <Loading />;
   if (robots.error) return <ErrorBox error={robots.error} />;
-
-  const draftSet = (key: string, value: unknown) =>
-    setScheduleDraft((current) => ({ ...current, [key]: value }));
 
   const runtimeById = new Map<string, RuntimeState>(
     (runtime.data ?? []).map((item) => [item.instance_id, item]));
@@ -418,10 +180,6 @@ export function Robots() {
           }}>Стоп · остановить</button>
         )}
         <button className="btn" onClick={() => act('archive')}>В архив</button>
-        {robot.mode === 'paper' && <button className="btn"
-          onClick={() => { if (window.confirm(`Перевести ${robot.id} в боевой режим?`)) act('promote'); }}>
-          В бой
-        </button>}
         {robot.mode === 'live' && robot.status === 'active' && <button className="btn"
           onClick={() => { if (window.confirm(`Закрыть позиции робота ${robot.id}? Заявка уйдёт брокеру.`)) act('close'); }}>
           Закрыть позиции
@@ -432,10 +190,6 @@ export function Robots() {
             Закрыть фонд
           </button>
         </>}
-        <button className="btn" onClick={() => void startEdit(robot.id)}>Настроить</button>
-        <button className="btn" onClick={() => setVersionId(robot.id)}>Версии</button>
-        <button className="btn" disabled={saveToLibrary.isPending}
-          onClick={() => saveToLibrary.mutate(robot.id)}>В библиотеку</button>
         {(robot.status === 'draft' || robot.status === 'archived') && <button className="btn-danger"
           onClick={() => { if (window.confirm(`Удалить ${robot.id} из базы? Журнал сделок не трогается.`)) remove.mutate(robot.id); }}>
           Удалить
@@ -444,33 +198,6 @@ export function Robots() {
       );
     } },
   ];
-
-  const submit = form.handleSubmit((values) => {
-    const payload: Record<string, unknown> = {
-      spec_id: values.spec_id,
-      instrument: values.instrument,
-      mode: values.mode,
-      account: values.account || undefined,
-      note: values.name,
-      description: values.description,
-      exposure: values.exposure,
-      max_qty: values.max_lots,
-      pricing: values.pricing || undefined,
-      trade_on_expiry: values.trade_on_expiry,
-      params: values.params,
-    };
-    if (editingId) {
-      edit.mutate({
-        id: editingId,
-        payload: { ...payload,
-          version: robots.data?.find((item) => item.id === editingId)?.version ?? 1,
-          reason: 'правка из мастера' },
-      });
-    } else {
-      create.mutate({ ...payload,
-        capital: values.mode === 'paper' ? values.capital : undefined });
-    }
-  });
 
   return (
     <div>
@@ -482,65 +209,19 @@ export function Robots() {
         <TabPanel value="mine">
           <Card title="Роботы">
             <DataTable data={rows} columns={columns} sortable columnToggle searchable
-              storageKey="robots" maxHeight="none" empty="Роботов нет — создайте первого" />
-            {create.error && <div className="mt-2"><ErrorBox error={create.error} /></div>}
+              storageKey="robots" maxHeight="none" empty="Роботов нет — добавьте идею из Библиотеки" />
           </Card>
           <Card title="Прогон боя вручную">
-            <div className="flex flex-wrap gap-2">
-              <button className="btn" disabled={liveRun.isPending}
-                onClick={() => liveRun.mutate({ dryRun: true })}>Проверить бой (dry-run)</button>
-              <button className="btn-danger" disabled={liveRun.isPending}
-                onClick={() => {
-                  if (window.confirm('Отправить реальные заявки одним прогоном по решениям за сегодня?'))
-                    liveRun.mutate({ dryRun: false });
-                }}>Пустить в бой</button>
-            </div>
+            <button className="btn-danger" disabled={liveRun.isPending}
+              onClick={() => {
+                if (window.confirm('Отправить реальные заявки одним прогоном по решениям за сегодня?'))
+                  liveRun.mutate();
+              }}>Прогон сейчас</button>
             <p className="mt-2 text-[11px] text-muted">
               Разовый прогон вне расписания: заявки уходят только по активному роботу на счёте LIVE
-              и включённому заданию. Репетиция пишет <code>planned</code>; сводка — в{' '}
-              <code>results/live_run.json</code>. Постоянная торговля и STOP — в верхней строке панели,
-              заявки брокера — в разделе «Торговля и графики».
+              и включённому заданию. Сводка — в <code>results/live_run.json</code>. Постоянная торговля
+              и STOP — в верхней строке панели, заявки брокера — в разделе «Торговля и графики».
             </p>
-          </Card>
-        </TabPanel>
-
-        <TabPanel value="instruments">
-          <Card title="Справочник инструментов" action={
-            <div className="flex gap-2">
-              <input className="input w-64" placeholder="Поиск: CNYRUBF, Si, FMMM…"
-                value={instSearch} onChange={(e) => setInstSearch(e.target.value)} />
-              <button className="btn" onClick={() => instrument.mutate({ symbol: '', action: 'refresh' })}>Обновить каталог</button>
-              <button className="btn" onClick={() => instrument.mutate({ symbol: '', action: 'liquid' })}>Топ ликвидных</button>
-            </div>
-          }>
-            <div className="mb-2 text-[11px] text-muted">
-              {instrumentStatsText(instStats.data)}
-            </div>
-            <DataTable
-              data={instSearch.trim() ? found.data ?? [] : []}
-              columns={[
-                { header: 'Символ', cell: ({ row }) => String(row.original.symbol ?? '') },
-                { header: 'Название', cell: ({ row }) => String(row.original.name ?? '') },
-                { header: 'Тип', cell: ({ row }) => String(row.original.type ?? '') },
-                { header: 'Торгуется', cell: ({ row }) => String(row.original.tradeable ?? '') },
-                { header: 'Действия', cell: ({ row }) => {
-                  const symbol = String(row.original.symbol ?? '');
-                  return <div className="flex gap-1">
-                    <button className="btn" onClick={() => instrument.mutate({ symbol, action: 'fav' })}>★ Избранное</button>
-                    <button className="btn" onClick={() => instrument.mutate({ symbol, action: 'params' })}>Параметры</button>
-                    <button className="btn" onClick={() => {
-                      form.setValue('instrument', symbol);
-                      setEditingId(null);
-                      setTab('wizard');
-                    }}>Создать робота</button>
-                  </div>;
-                } },
-              ]}
-              empty="Введите тикер или название — например CNYRUBF" />
-            <div className="mt-3 text-xs">
-              <b>Избранное:</b>{' '}
-              {(favs.data ?? []).map((f) => String(f.symbol ?? '')).join(', ') || 'пусто'}
-            </div>
           </Card>
         </TabPanel>
 
@@ -580,243 +261,6 @@ export function Robots() {
           </div>
         </TabPanel>
 
-        <TabPanel value="templates">
-          <div className="grid gap-3 md:grid-cols-2">
-            {(specs.data ?? []).map((spec) => (
-              <Card key={spec.id} title={spec.title}>
-                <p className="text-xs text-muted">{spec.description || spec.about}</p>
-                <button className="btn-primary mt-3" onClick={() => {
-                  form.setValue('spec_id', spec.id);
-                  setEditingSource('');
-                  setTab('wizard');
-                }}>Создать робота</button>
-              </Card>
-            ))}
-          </div>
-        </TabPanel>
-        <TabPanel value="wizard">
-          <Card title={editingId ? `Редактирование робота ${editingId}` : 'Мастер создания робота'}>
-            <form onSubmit={submit} className="grid gap-4 md:grid-cols-2">
-              <label className="text-xs">Имя робота
-                <input className="input mt-1" {...form.register('name')} />
-                {form.formState.errors.name && <span className="text-loss">{form.formState.errors.name.message}</span>}
-              </label>
-              <label className="text-xs md:col-span-2">Описание идеи
-                <textarea className="input mt-1 min-h-[72px]" rows={3}
-                  placeholder="Коротко: на какой идее работает робот и зачем он в портфеле"
-                  {...form.register('description')} />
-              </label>
-              <label className="text-xs">Алгоритм
-                <select className="input mt-1" {...form.register('spec_id')}>
-                  {(specs.data ?? []).map((spec) => <option key={spec.id} value={spec.id}>{spec.title}</option>)}
-                </select>
-              </label>
-              {currentSpec && (
-                <div className="md:col-span-2 rounded-lg border border-line p-3">
-                  <div className="panel-title">Параметры алгоритма: {currentSpec.title}</div>
-                  {editingSource && (
-                    <div className="mt-2 text-[11px] text-warn">
-                      Боевой сигнал берётся из «{editingSource}» — поля ниже не управляют сделками.
-                    </div>
-                  )}
-                  <div className="mt-2 grid gap-3 md:grid-cols-3">
-                    {Object.entries(currentSpec.schema).map(([key, kind]) => (
-                      <label key={key} className="text-xs">
-                        {paramLabel(key)}
-                        {key === 'regime' ? (
-                          <select className="input mt-1" {...form.register(`params.${key}` as const)}>
-                            {REGIME_OPTIONS.map((option) => (
-                              <option key={option.value} value={option.value}>{option.label}</option>
-                            ))}
-                          </select>
-                        ) : kind === 'bool' ? (
-                          <label className="mt-1 flex items-center gap-2">
-                            <input type="checkbox"
-                              {...form.register(`params.${key}` as const)} />
-                            <span>{form.watch(`params.${key}` as const) ? 'Вкл' : 'Выкл'}</span>
-                          </label>
-                        ) : (
-                          <input className="input mt-1"
-                            type={kind === 'int' || kind === 'float' ? 'number' : 'text'}
-                            step={kind === 'float' ? '0.01' : undefined}
-                            {...form.register(`params.${key}` as const,
-                              kind === 'int' || kind === 'float' ? { valueAsNumber: true } : {})}
-                          />
-                        )}
-                      </label>
-                    ))}
-                  </div>
-                  {specId === 'money_market' && (
-                    <p className="mt-3 text-[11px] text-warn">
-                      Лимиты фонда задаются здесь — «Лимит паёв на заявку» и «Лимит номинала,
-                      доля капитала». Они действуют вместо лимитов счёта, которые настроены
-                      под фьючерсные контракты.
-                    </p>
-                  )}
-                </div>
-              )}
-              <label className="text-xs">Инструмент
-                <input className="input mt-1" {...form.register('instrument')} />
-              </label>
-              <label className="text-xs">Счёт
-                <select className="input mt-1" {...form.register('account')}>
-                  <option value="">без счёта</option>
-                  {(accounts.data ?? []).map((acc) => (
-                    <option key={String(acc.id)} value={String(acc.id)}>{String(acc.label ?? acc.id)}</option>
-                  ))}
-                </select>
-              </label>
-              <label className="text-xs">Режим
-                <select className="input mt-1" {...form.register('mode')}>
-                  <option value="paper">TEST</option><option value="live">LIVE</option>
-                </select>
-              </label>
-              <div className="md:col-span-2 rounded-lg border border-line bg-elevated p-3 text-[11px] text-muted">
-                Калькулятор потоков капитала: поля ниже (кроме «Максимальный лот»)
-                нужны только кнопке «Рассчитать лот» и в роботе не сохраняются.
-                «Максимальный лот» сохраняется как лимит контрактов робота.
-                Stop-Loss / Take-Profit / трейлинг и закрытие по времени боевым
-                контуром не поддерживаются.
-              </div>
-              <label className="text-xs">Режим сайзинга
-                <select className="input mt-1" {...form.register('sizing_mode')}>
-                  <option value="PERCENT">% от баланса</option>
-                  <option value="FIXED">Фиксированный</option>
-                  <option value="STEPPED">Шаговый</option>
-                </select>
-              </label>
-              <label className="text-xs">Значение сайзинга (% / лоты)
-                <input className="input mt-1" type="number" {...form.register('sizing_value')} />
-              </label>
-              <label className="text-xs">Реакция на пополнение/снятие
-                <select className="input mt-1" {...form.register('reaction')}>
-                  <option value="IMMEDIATE">Немедленно</option>
-                  <option value="AFTER_CLOSE">После закрытия позиции</option>
-                  <option value="SMOOTHED">С порогом сглаживания</option>
-                </select>
-              </label>
-              <label className="text-xs">Порог сглаживания, %
-                <input className="input mt-1" type="number" {...form.register('smoothing_pct')} />
-              </label>
-              <label className="text-xs">При нехватке средств
-                <select className="input mt-1" {...form.register('on_insufficient')}>
-                  <option value="PAUSE">Пауза</option>
-                  <option value="MIN_LOT">Минимальный лот</option>
-                  <option value="SKIP">Пропустить вход</option>
-                </select>
-              </label>
-              <label className="text-xs">Экспозиция (fallback)
-                <input className="input mt-1" type="number" step="0.1" {...form.register('exposure')} />
-              </label>
-              <label className="text-xs">Минимальный лот
-                <input className="input mt-1" type="number" {...form.register('min_lots')} />
-              </label>
-              <label className="text-xs">Максимальный лот
-                <input className="input mt-1" type="number" {...form.register('max_lots')} />
-              </label>
-              <label className="text-xs">Режим цены
-                <input className="input mt-1" placeholder="signal / marketable / market"
-                  {...form.register('pricing')} />
-              </label>
-              <label className="text-xs">Капитал для TEST
-                <input className="input mt-1" type="number"
-                  {...form.register('capital', { valueAsNumber: true })} />
-              </label>
-              <label className="mt-1 flex items-center gap-2 text-xs">
-                <input type="checkbox" {...form.register('trade_on_expiry')} />
-                Торговать в день экспирации
-              </label>
-              <div className="flex items-end gap-2">
-                <button type="submit" className="btn-primary" disabled={create.isPending || edit.isPending}>
-                  {edit.isPending ? 'Сохранение…' : create.isPending ? 'Создание…'
-                    : editingId ? 'Сохранить изменения' : 'Создать робота'}
-                </button>
-                {editingId && <button type="button" className="btn"
-                  onClick={() => { setEditingId(null); setTab('mine'); }}>Отмена</button>}
-                <button type="button" className="btn" onClick={() => calc.mutate()}>Рассчитать лот</button>
-              </div>
-            </form>
-            {edit.error && <div className="mt-2"><ErrorBox error={edit.error} /></div>}
-            <LiveCalculator data={calc.data} error={calc.error}
-              amount={calcAmount} kind={calcKind}
-              onAmount={setCalcAmount} onKind={setCalcKind} />
-            <p className="mt-3 text-[11px] text-muted">Сайзинг и проверка баланса выполняются сервером через единый расчёт лотности — в интерфейсе нет второй формулы. Для существующего робота калькулятор берёт реальные цену и equity из `runtime_state`; для нового — значения по умолчанию. Модули закрытия и ATR-правка остаются выключенными до отдельного ADR.</p>
-          </Card>
-          {editingId && (
-            <Card title={`Расписание робота ${editingId}`}>
-              <div className="grid gap-3 md:grid-cols-3">
-                <label className="text-xs">Включено
-                  <input type="checkbox" className="mt-1 block"
-                    checked={Boolean(scheduleDraft.enabled)}
-                    onChange={(e) => draftSet('enabled', e.target.checked)} />
-                </label>
-                <label className="text-xs">Времена, HH:MM через запятую
-                  <input className="input mt-1" placeholder="13:50, 18:45"
-                    value={Array.isArray(scheduleDraft.times)
-                      ? (scheduleDraft.times as unknown[]).join(', ') : String(scheduleDraft.times ?? '')}
-                    onChange={(e) => draftSet('times', e.target.value)} />
-                </label>
-                <div className="md:col-span-2">
-                  <div className="text-xs">Дни недели</div>
-                  <div className="mt-1 flex flex-wrap gap-3">
-                    {WEEKDAYS.map((label, index) => {
-                      const days: number[] = Array.isArray(scheduleDraft.weekdays)
-                        ? scheduleDraft.weekdays as number[] : [];
-                      return <label key={label} className="flex items-center gap-1 text-xs">
-                        <input type="checkbox" checked={days.includes(index)}
-                          onChange={(e) => draftSet('weekdays',
-                            e.target.checked ? [...days, index].sort((a, b) => a - b)
-                              : days.filter((d) => d !== index))} />
-                        {label}
-                      </label>;
-                    })}
-                  </div>
-                </div>
-                <label className="text-xs">Интервал, минут
-                  <input className="input mt-1" type="number"
-                    value={String(scheduleDraft.interval_min ?? '')}
-                    onChange={(e) => draftSet('interval_min', e.target.value)} />
-                </label>
-                <label className="text-xs">Окно: с часа
-                  <input className="input mt-1" type="number"
-                    value={String(scheduleDraft.hours_from ?? '')}
-                    onChange={(e) => draftSet('hours_from', e.target.value)} />
-                </label>
-                <label className="text-xs">Окно: до часа
-                  <input className="input mt-1" type="number"
-                    value={String(scheduleDraft.hours_to ?? '')}
-                    onChange={(e) => draftSet('hours_to', e.target.value)} />
-                </label>
-                <label className="text-xs">Таймаут, секунд
-                  <input className="input mt-1" type="number"
-                    value={String(scheduleDraft.timeout ?? 1800)}
-                    onChange={(e) => draftSet('timeout', e.target.value)} />
-                </label>
-                <label className="text-xs md:col-span-2">Команда задания
-                  <input className="input mt-1"
-                    value={String(scheduleDraft.command ?? '')}
-                    onChange={(e) => draftSet('command', e.target.value)} />
-                </label>
-                <label className="text-xs">Описание
-                  <input className="input mt-1"
-                    value={String(scheduleDraft.note ?? '')}
-                    onChange={(e) => draftSet('note', e.target.value)} />
-                </label>
-                <label className="flex items-end gap-1 pb-2 text-xs">
-                  <input type="checkbox" checked={Boolean(scheduleDraft.stop_aware)}
-                    onChange={(e) => draftSet('stop_aware', e.target.checked)} />
-                  Учитывать STOP
-                </label>
-                <div className="md:col-span-3">
-                  <button className="btn-primary"
-                    onClick={() => scheduleSave.mutate({ id: editingId, payload: scheduleDraft })}>
-                    Сохранить расписание
-                  </button>
-                </div>
-              </div>
-            </Card>
-          )}
-        </TabPanel>
         <TabPanel value="history">
           <Card title="Дневник изменений робота" action={
             <select className="input w-64" value={historyId}
@@ -866,78 +310,7 @@ export function Robots() {
               ) : <div className="empty">Решений пока нет — робот ещё не считал сигнал</div>}
           </Card>
         </TabPanel>
-        <TabPanel value="versions">
-          <Card title="Версии параметров робота" action={
-            <select className="input w-64" value={versionId}
-              onChange={(e) => setVersionId(e.target.value)}>
-              <option value="">Выберите робота</option>
-              {(robots.data ?? []).map((robot) => (
-                <option key={robot.id} value={robot.id}>{robot.note || robot.id}</option>
-              ))}
-            </select>
-          }>
-            <p className="mb-3 text-xs text-muted">
-              Возврат версии меняет параметры того же инстанса и счёта. Активный робот встанет
-              на паузу — заявки уйдут только после нового «Старт».
-            </p>
-            {!versionId ? <div className="empty">Выберите робота</div>
-              : versions.isLoading ? <div className="skeleton h-20" />
-              : (versions.data ?? []).length ? (
-                <div className="grid gap-2">
-                  {[...(versions.data ?? [])].reverse().map((v) => (
-                    <div key={v.version}
-                      className="rounded-lg border-l-2 border-accent bg-elevated p-3 text-xs">
-                      <div className="flex flex-wrap justify-between gap-2 text-[11px] text-muted">
-                        <span>Версия {v.version} · {time(v.created_at)} · {v.actor}</span>
-                        <button className="btn" disabled={restore.isPending}
-                          onClick={() => restore.mutate(v.version)}>Вернуть</button>
-                      </div>
-                      <div className="mt-1">{v.reason || 'без причины'}</div>
-                      <pre className="num mt-1 overflow-x-auto text-[10px] text-muted">
-                        {v.params_json.slice(0, 220)}
-                      </pre>
-                    </div>
-                  ))}
-                </div>
-              ) : <div className="empty">Версий пока нет</div>}
-          </Card>
-        </TabPanel>
       </Tabs>
-    </div>
-  );
-}
-
-function LiveCalculator({ data, error, amount, kind, onAmount, onKind }: {
-  data?: CashFlowPreview;
-  error: unknown;
-  amount: number;
-  kind: string;
-  onAmount: (value: number) => void;
-  onKind: (value: string) => void;
-}) {
-  return (
-    <div className="mt-4 rounded-lg border border-line p-3">
-      <div className="panel-title">Живой калькулятор лотности</div>
-      <div className="mt-2 flex flex-wrap gap-2">
-        <select className="input w-auto" value={kind} onChange={(e) => onKind(e.target.value)}>
-          <option value="DEPOSIT">Пополнение</option>
-          <option value="WITHDRAWAL">Снятие</option>
-        </select>
-        <input className="input w-40" type="number" value={amount}
-          onChange={(e) => onAmount(Number(e.target.value))} />
-      </div>
-      {error ? <div className="mt-2"><ErrorBox error={error} /></div> : null}
-      {data ? (
-        <div className="mt-2 text-xs">
-          <div className="num">Баланс: {money(data.flow.balance_before)} → {money(data.flow.balance_after)} ₽</div>
-          {data.validation.errors.map((message) => <div key={message} className="text-loss">{message}</div>)}
-          {data.impact.map((row) => (
-            <div key={row.robot_id} className="num">
-              {row.name}: {row.lots_before} → {row.lots_after} · {row.status}
-            </div>
-          ))}
-        </div>
-      ) : <div className="mt-2 text-[11px] text-muted">Нажмите «Рассчитать лот»</div>}
     </div>
   );
 }

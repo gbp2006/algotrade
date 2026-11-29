@@ -1,9 +1,9 @@
 """Безопасный слой исполнения заявок, подключённый к живым роботам.
 
 Заявка уходит только от активного робота на включённом счёте LIVE по включённому
-заданию `inst:*` (ADR 27.11). Каждая заявка проходит STOP, лок, проверки лимитов
+заданию `inst:*` (ADR 27.11). Каждая заявка проходит STOP, проверки лимитов
 и цены, пишется в `results/live.csv` и не отправляется повторно при сбое.
-`dry_run=True` — явная репетиция без отправки, а не дополнительный замок.
+Репетиций нет: шлюз либо отправляет заявку, либо пишет причину отказа.
 """
 
 from __future__ import annotations
@@ -56,7 +56,7 @@ class Limits:
 
 @dataclass(frozen=True)
 class Result:
-    status: str             # blocked / rejected / duplicate / planned / sent / error / uncertain
+    status: str             # blocked / rejected / duplicate / sent / error / uncertain
     reason: str = ""
     response: Any = None
     client_order_id: str = ""
@@ -146,12 +146,13 @@ class OrderGateway:
         return ""
 
     def submit(self, order: Order, account: str | None = None,
-               dry_run: bool = False, stop: Path | None = None) -> Result:
-        """`dry_run=True` проверяет всё, кроме отправки, и пишет статус `planned`.
+               stop: Path | None = None) -> Result:
+        """Отправить заявку после всех предохранителей.
 
         Разрешение на заявку определяется маршрутизацией счёта (только LIVE),
         активным роботом и включённым заданием; отдельного env-флага больше нет
-        (ADR 27.11). `dry_run` остаётся явным режимом репетиции, а не воротом.
+        (ADR 27.11). Отказ пишется в журнал со статусом `blocked`, `rejected`
+        или `duplicate`, но заявка никуда не уходит.
 
         `stop` — путь к боевому STOP-флагу; проверяется перед КАЖДОЙ заявкой,
         а не только в начале прогона (флаг может появиться mid-session).
@@ -174,10 +175,6 @@ class OrderGateway:
         if reason:
             return self._write(order, Result("rejected", reason,
                                              client_order_id=cid))
-        if dry_run:
-            return self._write(order, Result(
-                "planned", "dry-run: проверено, заявка не отправлена",
-                client_order_id=cid))
         try:
             acc = account or order.account
             if order.order_type == "market":

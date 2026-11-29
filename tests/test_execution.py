@@ -169,18 +169,13 @@ class TestGateway(unittest.TestCase):
         self.assertEqual(gw._rows()[0]["status"], "error")
 
 
-    def test_dry_run_validates_without_flag(self):
-        with mock.patch.dict(os.environ, {"FINAM_ALLOW_TRADING": "0"}):
-            ok = self.gw.submit(order(client_id="dry-ok", min_step=0.001),
-                                dry_run=True)
-            bad = self.gw.submit(order(client_id="dry-bad", price=12.2905,
-                                       min_step=0.001), dry_run=True)
-        self.assertEqual(ok.status, "planned")
+    def test_bad_step_rejected_without_sending(self):
+        bad = self.gw.submit(order(client_id="bad-step", price=12.2905,
+                                   min_step=0.001))
         self.assertEqual(bad.status, "rejected")
         self.assertIn("кратна", bad.reason)
         self.assertEqual(self.broker.calls, [])
-        self.assertEqual([r["status"] for r in self.gw._rows()][:2],
-                         ["planned", "rejected"])
+        self.assertEqual([r["status"] for r in self.gw._rows()], ["rejected"])
 
     def test_lost_response_found_on_server_is_uncertain(self):
         class LostBroker(FakeBroker):
@@ -229,7 +224,7 @@ class TestReconcile(unittest.TestCase):
 
 
 class TestRetryPolicy(unittest.TestCase):
-    """Dry-run и неудачная валидация не должны блокировать реальную заявку."""
+    """Неудачная валидация не должна блокировать последующую реальную заявку."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -239,15 +234,6 @@ class TestRetryPolicy(unittest.TestCase):
         self.stop = Path(self.tmp.name) / "STOP_REAL"
         self.broker = FakeBroker()
         self.gw = ex.OrderGateway(self.broker, journal=self.journal, lock=self.lock)
-
-    def test_dry_run_then_live_sends(self):
-        dry = self.gw.submit(order(client_id="dry-live"), dry_run=True)
-        live = self.gw.submit(order(client_id="dry-live"))
-        self.assertEqual(dry.status, "planned")
-        self.assertTrue(live.sent, live.reason)
-        self.assertEqual(len(self.broker.calls), 1)
-        rows = tj.records(limit=10, path=self.journal.with_suffix(".db"))
-        self.assertEqual([r["status"] for r in rows], ["sent"])
 
     def test_rejected_then_retry_sends(self):
         bad = self.gw.submit(order(client_id="retry-bad", price=12.2905,

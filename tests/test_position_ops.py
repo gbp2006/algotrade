@@ -195,7 +195,7 @@ class TestCloseInstance(unittest.TestCase):
                 "instrument": "CNY", "key_ref": "", "params_json": "{}"}
         store = CloseStore([live_account()], {"CNYRUBF@RTSX": 3}, [inst])
         with close_env(store):
-            res = pos.close_instance(store, "r-1", dry_run=False)
+            res = pos.close_instance(store, "r-1")
         self.assertTrue(res["ok"], res)
         self.assertEqual(res["status"], "sent")
         self.assertEqual(len(store.brokers["A1"].sent), 1)
@@ -206,7 +206,7 @@ class TestCloseInstance(unittest.TestCase):
                 "instrument": "CNY", "key_ref": "", "params_json": "{}"}
         store = CloseStore([live_account()], {}, [inst])
         with close_env(store):
-            res = pos.close_instance(store, "r-1", dry_run=False)
+            res = pos.close_instance(store, "r-1")
         self.assertTrue(res["ok"])
         self.assertEqual(res["closed"], 0)
         self.assertEqual(store.brokers["A1"].sent, [])

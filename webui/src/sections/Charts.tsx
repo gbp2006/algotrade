@@ -72,7 +72,7 @@ const tabs = [
   { id: 'candles', label: 'Свечи и индикаторы' },
   { id: 'orders', label: 'Сделки роботов' },
   { id: 'orders-live', label: 'Заявки брокера' },
-  { id: 'flows', label: 'Пополнения и снятия' },
+  { id: 'flows', label: 'Денежные потоки' },
 ];
 
 export function Charts() {
@@ -203,7 +203,7 @@ export function Charts() {
         <label className="text-[11px] text-muted">
           <input type="checkbox" className="mr-1" checked={layers.flows}
             onChange={(e) => setLayers({ ...layers, flows: e.target.checked })} />
-          Пополнения/снятия
+          Денежные потоки
         </label>
       </div>
       <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">

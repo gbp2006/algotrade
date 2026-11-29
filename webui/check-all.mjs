@@ -1,4 +1,4 @@
-/* Проверяет 8 разделов: меню, вкладки, диалоги, безопасные контролы, правку счёта, deep-link, ошибки JS. */
+/* Проверяет 7 разделов: меню, вкладки, диалоги, безопасные контролы, правку счёта, deep-link, ошибки JS. */
 import puppeteer from 'puppeteer-core';
 
 const url = process.argv[2] || 'http://192.168.0.230/ui/';
@@ -22,23 +22,22 @@ watch(page);
 // Проверяем только подписи вкладок: они стабильны и не зависят от данных.
 const REQUIRED = [
   ['Сводка и кривая капитала', 'Позиции', 'Аллокация', 'Метрики и статистика'],
-  ['Свечи и индикаторы', 'Сделки роботов', 'Заявки брокера', 'Пополнения и снятия'],
-  ['Алгоритмы', 'Шаблоны роботов', 'Создать шаблон', 'Сохранить в библиотеку'],
-  ['Мои роботы', 'Инструменты', 'Мастер робота', 'Проверить бой (dry-run)'],
-  ['Песочница и прогоны', 'Симулятор потоков капитала'],
-  ['Счета', 'Брокеры и коннекторы', 'Операции и предпросмотр'],
+  ['Свечи и индикаторы', 'Сделки роботов', 'Заявки брокера', 'Денежные потоки'],
+  ['Алгоритмы', 'Шаблоны роботов', 'Создать шаблон'],
+  ['Мои роботы', 'Расписание', 'Дневник', 'Прогон сейчас'],
+  ['Счета', 'Брокеры и коннекторы', 'Операции'],
   ['Сделки и заявки', 'Операции по счетам', 'История пересчёта лотности'],
   ['Все логи', 'Заявки и сделки', 'Роботы', 'Планировщик', 'Здоровье и API'],
 ];
 // Только безопасные действия: не трогаем ARM, STOP, удаление и реальные заявки.
-const SAFE_CLICKS = ['Опросить счета', 'Проверить', 'Рассчитать лот'];
+const SAFE_CLICKS = ['Опросить счета', 'Проверить'];
 
 await page.goto(url, { waitUntil: 'networkidle2', timeout: 30000 });
 await page.waitForSelector('button[role="tab"]', { timeout: 15000 });
 await new Promise((r) => setTimeout(r, 1500));
 
 const results = [];
-for (let i = 0; i < 8; i += 1) {
+for (let i = 0; i < 7; i += 1) {
   await page.evaluate((index) => {
     (document.querySelectorAll('aside button')[index] ?? document.querySelector('aside button'))?.click();
   }, i);
@@ -114,7 +113,7 @@ const checkDialog = async (p, openText, marker, closeText) => {
 };
 
 // Вкладка «Счета» сохраняется в localStorage — после обхода разделов и
-// справочника инструментов страница может открыться не на списке счетов.
+// обхода разделов страница может открыться не на списке счетов.
 const openAccountsList = async (p) => {
   await p.goto(`${base}/accounts`, { waitUntil: 'domcontentloaded', timeout: 30000 });
   await new Promise((r) => setTimeout(r, 1200));
@@ -252,34 +251,14 @@ else {
   }
 }
 
-// Сводка справочника инструментов должна быть фразой, а не сырым JSON.
-const catalog = await browser.newPage();
-watch(catalog);
-await catalog.goto(`${base}/robots`, { waitUntil: 'networkidle2', timeout: 30000 });
-await new Promise((r) => setTimeout(r, 1200));
-// Radix переключается только на настоящем клике мыши, не на DOM click().
-for (const handle of await catalog.$$('button[role="tab"]')) {
-  const label = await handle.evaluate((item) => item.textContent ?? '');
-  if (label.includes('Инструменты')) { await handle.click(); break; }
-}
-await new Promise((r) => setTimeout(r, 900));
-const stats = await catalog.evaluate(() => {
-  const node = [...document.querySelectorAll('div')]
-    .find((item) => item.textContent?.startsWith('Инструментов в каталоге:'));
-  return node?.textContent?.trim() ?? '';
-});
-if (!stats) problems.push('инструменты: нет человекочитаемой сводки справочника');
-if (stats.startsWith('{')) problems.push('инструменты: сводка показывает сырой JSON');
-await catalog.close();
-
 // Таблица роботов: те же возможности, что у счетов — сортировка, видимость
 // колонок, поиск по строкам и отсутствие ограничения по высоте.
 const robotTable = await browser.newPage();
 watch(robotTable);
 await robotTable.goto(`${base}/robots`, { waitUntil: 'domcontentloaded', timeout: 30000 });
 await new Promise((r) => setTimeout(r, 1800));
-// Вкладка сохраняется в localStorage — после справочника инструментов
-// открываем именно «Мои роботы», где и находится таблица.
+// Вкладка сохраняется в localStorage — открываем именно «Мои роботы»,
+// где и находится таблица.
 for (const handle of await robotTable.$$('button[role="tab"]')) {
   const label = await handle.evaluate((item) => item.textContent ?? '');
   if (label.includes('Мои роботы')) { await handle.click(); break; }
@@ -364,25 +343,6 @@ await dialogs.goto(`${base}/logs`, { waitUntil: 'domcontentloaded', timeout: 300
 await new Promise((r) => setTimeout(r, 2200));
 await checkDialog(dialogs, 'JSON', 'Контекст:', 'Закрыть');
 
-// Мастер и расписание робота — карточки внутри вкладки «Мастер робота».
-await dialogs.goto(`${base}/robots`, { waitUntil: 'domcontentloaded', timeout: 30000 });
-await new Promise((r) => setTimeout(r, 1800));
-if (!await clickButton(dialogs, 'Настроить')) problems.push('робот: нет кнопки «Настроить»');
-await new Promise((r) => setTimeout(r, 1500));
-let robotText = (await dialogs.evaluate(() => document.body.innerText || '')).toLowerCase();
-if (!robotText.includes('редактирование робота') || !robotText.includes('расписание робота')) {
-  problems.push('робот: карточки редактирования и расписания не открылись');
-}
-if (!await clickButton(dialogs, 'Отмена')) problems.push('робот: нет кнопки «Отмена» в мастере');
-await new Promise((r) => setTimeout(r, 500));
-for (const handle of await dialogs.$$('button[role="tab"]')) {
-  const label = await handle.evaluate((item) => item.textContent ?? '');
-  if (label.includes('Мастер робота')) { await handle.click(); break; }
-}
-await new Promise((r) => setTimeout(r, 900));
-robotText = (await dialogs.evaluate(() => document.body.innerText || '')).toLowerCase();
-if (!robotText.includes('мастер создания робота')) problems.push('робот: мастер создания не открылся');
-
 // Библиотека: редактор шаблона и диалог развёртывания — только открытие/отмена.
 await dialogs.goto(`${base}/library`, { waitUntil: 'domcontentloaded', timeout: 30000 });
 await new Promise((r) => setTimeout(r, 1500));
@@ -425,7 +385,6 @@ watch(deep);
 for (const [path, label] of [
   ['/portfolio', 'Портфель и обзор'], ['/charts', 'Торговля и графики'],
   ['/library', 'Библиотека'], ['/robots', 'Роботы и алгоритмы'],
-  ['/simulation', 'Тестирование'],
   ['/accounts', 'Счета и брокеры'], ['/history', 'Операции и сделки'],
   ['/logs', 'Логи и диагностика'], ['/ui/logs', 'Логи и диагностика'],
 ]) {

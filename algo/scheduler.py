@@ -9,7 +9,6 @@
 `off` (по умолчанию) — только лог, `robots` — реально исполняются задания
 `inst:*`, системные слоты пишутся как `SKIP-SYSTEM`, `all` — исполняются все
 (дублирует systemd-таймеры, включать только отдельным решением).
-Слово «shadow» относится только к репетиции заявок (`scripts/33_shadow_live.py`).
 Системных заданий в планировщике нет: их исполняют systemd-таймеры.
 
 Устойчивость:
@@ -80,7 +79,7 @@ def _job(id: str, command: str, **kwargs) -> Job:
 # Системные расписания целиком живут в systemd-таймерах. Планировщик создаёт
 # только задания роботов (`inst:*`) через sync_instance_jobs().
 DEFAULT_JOBS: tuple[Job, ...] = ()
-LEGACY_SYSTEM_JOBS = ("morning", "daily", "shadow", "friday", "update_live", "channel")
+LEGACY_SYSTEM_JOBS = ("morning", "daily", "friday", "update_live", "channel")
 TASKS = DEFAULT_JOBS
 
 MODES = ("off", "robots", "all")
@@ -99,11 +98,6 @@ def mode() -> str:
     if os.environ.get("ALGO_SCHEDULER_SHADOW", "1") == "0":
         return "robots" if os.environ.get("ALGO_SCHEDULER_ONLY_ROBOTS", "0") == "1" else "all"
     return "off"
-
-
-def shadow() -> bool:
-    """Устаревший алиас для обратной совместимости API."""
-    return mode() == "off"
 
 
 def robots_only() -> bool:

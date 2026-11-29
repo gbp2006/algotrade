@@ -3,7 +3,6 @@
 Обе операции идут через ``OrderGateway``: лимиты из капитала счёта, уникальный
 ``client_id``, журнал в SQLite и зеркало в CSV. Закрытие и ребаланс фонда
 отправляют заявки сразу (ADR 27.11): счёт LIVE + лимиты/идемпотентность.
-``dry_run=True`` остался явным режимом репетиции.
 
 STOP_REAL задерживает только заявки на ОТКРЫТИЕ: закрытие позиции уменьшает
 риск, поэтому при выставленном STOP разрешено (иначе аварийный тормоз мешает
@@ -156,7 +155,7 @@ def available_cash(broker: Any, account: str) -> float:
 
 
 def _send_close(ctx: dict[str, Any], symbol: str, qty: int,
-                *, dry_run: bool, note: str, limits=None,
+                *, note: str, limits=None,
                 multiplier: float | None = None) -> dict[str, Any]:
     """Отправить закрывающую заявку. STOP и лимиты входа не мешают."""
     broker, acc_id = ctx["broker"], ctx["acc_id"]
@@ -180,19 +179,19 @@ def _send_close(ctx: dict[str, Any], symbol: str, qty: int,
     )
     base = limits or _default_limits(ctx)
     result = _gateway(ctx, _close_limits(base, qty, price, mult)).submit(
-        order, account=acc_id, stop=None, dry_run=dry_run)
+        order, account=acc_id, stop=None)
     if result.sent and ctx.get("store") is not None:
         ctx["store"].set_runtime(owner,
                                  {"symbol": symbol, "position": 0,
                                   "note": f"закрытие {note}",
                                   "updated_at": dt.datetime.now().isoformat(timespec="seconds")})
-    return {"ok": result.status in ("sent", "planned"), "status": result.status,
+    return {"ok": result.status == "sent", "status": result.status,
             "reason": result.reason, "symbol": symbol, "qty": abs(qty),
             "side": side, "price": price, "price_note": price_note,
-            "client_id": order.client_id, "dry_run": dry_run}
+            "client_id": order.client_id}
 
 
-def close_instance(store: Any, iid: str, *, dry_run: bool = True,
+def close_instance(store: Any, iid: str, *,
                    symbol: str | None = None) -> dict[str, Any]:
     """Закрыть позицию инструмента, открытую этим инстансом."""
     ctx = _context(store, iid)
@@ -206,7 +205,7 @@ def close_instance(store: Any, iid: str, *, dry_run: bool = True,
     if qty == 0:
         return {"ok": True, "closed": 0, "reason": "открытой позиции нет",
                 "symbol": target}
-    return _send_close(ctx, target, qty, dry_run=dry_run, note="все позиции")
+    return _send_close(ctx, target, qty, note="все позиции")
 
 
 def _fund_symbols(store: Any) -> set[str]:
@@ -272,7 +271,7 @@ def close_all(store: Any, account_id: str) -> dict[str, Any]:
             continue
         try:
             row = _send_close(_account_ctx(acc, broker, equity), symbol, qty,
-                              dry_run=False, note="все позиции")
+                              note="все позиции")
         except Exception as exc:  # noqa: BLE001 — закрываем остальные позиции счёта
             row = {"ok": False, "reason": f"{type(exc).__name__}: {exc}"[:200]}
         item = {"id": acc_id, "symbol": symbol, **row}
@@ -285,7 +284,7 @@ def close_all(store: Any, account_id: str) -> dict[str, Any]:
     return result
 
 
-def mm_rebalance(store: Any, iid: str, *, dry_run: bool = True,
+def mm_rebalance(store: Any, iid: str, *,
                  regime: str | None = None) -> dict[str, Any]:
     """Ребалансировка фонда денежного рынка (по мотивам TmonRebalancer)."""
     ctx = _context(store, iid)
@@ -304,7 +303,7 @@ def mm_rebalance(store: Any, iid: str, *, dry_run: bool = True,
         if fund == 0:
             return {"ok": True, "closed": 0, "reason": "нечего закрывать",
                     "symbol": symbol}
-        return _send_close(ctx, symbol, int(fund), dry_run=dry_run, note="фонд",
+        return _send_close(ctx, symbol, int(fund), note="фонд",
                            limits=mm_limits(ctx), multiplier=1.0)
 
     quote = _quote(ctx["broker"], symbol, 0.0001,
@@ -334,8 +333,8 @@ def mm_rebalance(store: Any, iid: str, *, dry_run: bool = True,
         order_type="limit", account=ctx["acc_id"], pricing="marketable",
     )
     result = _gateway(ctx, mm_limits(ctx)).submit(order, account=ctx["acc_id"],
-                                                  stop=STOP_REAL, dry_run=dry_run)
-    return {"ok": result.status in ("sent", "planned"), "status": result.status,
+                                                  stop=STOP_REAL)
+    return {"ok": result.status == "sent", "status": result.status,
             "reason": result.reason, "symbol": symbol, "qty": volume,
             "side": "buy", "price": quote.ask, "free_cash": free,
-            "spread_pct": spread_pct, "dry_run": dry_run}
+            "spread_pct": spread_pct}

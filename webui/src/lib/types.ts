@@ -1,5 +1,5 @@
 export type Mode = 'TEST' | 'LIVE' | 'ALL';
-export type Section = 'portfolio' | 'charts' | 'library' | 'robots' | 'simulation' | 'accounts' | 'history' | 'logs';
+export type Section = 'portfolio' | 'charts' | 'library' | 'robots' | 'accounts' | 'history' | 'logs';
 
 export interface Position {
   symbol: string;
@@ -98,17 +98,6 @@ export interface LotImpact {
   status: string;
   reaction: string;
   note: string;
-}
-
-export interface CashFlowPreview {
-  account_id: string;
-  flow: { type: string; amount: number; balance_before: number; balance_after: number; key: string };
-  free_before: number;
-  free_after: number;
-  impact: LotImpact[];
-  validation: { errors: string[]; warnings: string[] };
-  valid: boolean;
-  requires_confirmation: boolean;
 }
 
 export interface Robot {

@@ -34,10 +34,8 @@ class TestScheduler(unittest.TestCase):
     def test_mode_default_and_legacy_flags(self):
         with mock.patch.dict("os.environ", {}, clear=True):
             self.assertEqual(sch.mode(), "off")
-            self.assertTrue(sch.shadow())
         with mock.patch.dict("os.environ", {"ALGO_SCHEDULER_MODE": "robots"}, clear=True):
             self.assertEqual(sch.mode(), "robots")
-            self.assertFalse(sch.shadow())
         with mock.patch.dict("os.environ", {"ALGO_SCHEDULER_MODE": "all"}, clear=True):
             self.assertEqual(sch.mode(), "all")
         # старый drop-in WSL продолжает работать до обновления юнита

@@ -53,8 +53,8 @@
 
 ### 3.2 Логика торговли
 - Аудит `algo/live.py`, `algo/portfolio.py`, `algo/instance_configs.py`,
-  `scripts/31_paper_live.py`, `33_shadow_live.py`,
-  `34_live_execute.py`, `35_rollover_live.py`, `40_watchdog.py`.
+  `scripts/31_paper_live.py` (десктоп), `34_live_execute.py`,
+  `35_rollover_live.py`, `40_watchdog.py`.
 - Проверять согласованность: версии параметров, лотность, календарь, экспирация,
   пятница, неопределённые заявки, STOP, реконсиляция, идемпотентность.
 - Итог: список расхождений с оценкой 영향을 (деньги / ложный STOP / только отчёт).

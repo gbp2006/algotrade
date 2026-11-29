@@ -50,6 +50,9 @@ export const useUi = create<UiState>()(persist((set, get) => ({
     accountId: state.accountId, theme: state.theme, density: state.density,
   }),
   onRehydrateStorage: () => (state) => {
-    if (state) applyDocument(state.theme, state.density);
+    if (!state) return;
+    applyDocument(state.theme, state.density);
+    // Старый сохранённый режим TEST больше не существует в панели.
+    if (state.mode === 'TEST') useUi.setState({ mode: 'ALL' });
   },
 }));

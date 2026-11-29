@@ -13,7 +13,7 @@ from typing import Any, Callable
 
 from .robot_library import get_spec
 from .robot_naming import generated_id
-from .robot_schedule import default_schedule, normalize, read_schedule
+from .robot_schedule import default_schedule, normalize
 
 EDITABLE_SCHEDULE = ("times", "weekdays", "interval_min", "hours_from",
                      "hours_to", "timeout", "enabled", "stop_aware")
@@ -33,35 +33,6 @@ def template_from_spec(spec_id: str, name: str, description: str = "",
         "mode": "paper", "pricing": None, "capital": None, "exposure": None,
         "max_qty": None, "trade_on_expiry": False, "schedule": {},
         "source_instance_id": "", "origin_template_id": "",
-    }
-
-
-def template_from_instance(instance: dict[str, Any], store: Any,
-                           name: str = "") -> dict[str, Any]:
-    """Снапшот работающего робота: все настройки и его расписание."""
-    saved = read_schedule(store, instance)
-    schedule = {key: saved[key] for key in EDITABLE_SCHEDULE if key in saved}
-    # У исторических инстансов могут остаться параметры, которых больше нет в SPEC
-    # (например, risk_vol после удаления ATR-сайзинга). В шаблон их не берём —
-    # иначе валидация не даст сохранить снапшот.
-    schema = get_spec(instance["spec_id"]).schema
-    params = {key: value for key, value in (instance.get("params") or {}).items()
-              if key in schema}
-    return {
-        "spec_id": instance["spec_id"],
-        "name": name or str(instance.get("note") or instance["id"]),
-        "instrument": instance["instrument"],
-        "params": params,
-        "description": str(instance.get("description") or ""),
-        "mode": instance.get("mode") or "paper",
-        "pricing": instance.get("pricing"),
-        "capital": instance.get("capital"),
-        "exposure": instance.get("exposure"),
-        "max_qty": instance.get("max_qty"),
-        "trade_on_expiry": bool(instance.get("trade_on_expiry")),
-        "schedule": normalize({**default_schedule(instance), **schedule}),
-        "source_instance_id": instance["id"],
-        "origin_template_id": "",
     }
 
 

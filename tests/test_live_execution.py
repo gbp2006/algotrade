@@ -277,7 +277,7 @@ class TestLiveRuntime(unittest.TestCase):
             })
             notes = mod.sync_live_runtime(store, [{
                 "instance_id": "live-1", "position": -2,
-                "last_decision": "2026-11-25 13:57 planned",
+                "last_decision": "2026-11-25 13:57 sent",
             }])
             row = store.get_runtime("live-1")
         self.assertEqual(notes, [])
@@ -285,7 +285,7 @@ class TestLiveRuntime(unittest.TestCase):
         self.assertEqual(row["equity"], 49_900)
         self.assertEqual(row["last_price"], 12.29)
         self.assertEqual(row["note"], "старая заметка")
-        self.assertEqual(row["last_decision"], "2026-11-25 13:57 planned")
+        self.assertEqual(row["last_decision"], "2026-11-25 13:57 sent")
         self.assertTrue(row["updated_at"])
 
     def test_bad_store_does_not_break_flight(self):
@@ -314,7 +314,7 @@ class TestLiveRuntime(unittest.TestCase):
             mod.sync_live_runtime(store, [{
                 "instance_id": "live-2", "symbol": "CNYRUBF@RTSX",
                 "position": 2, "equity": 50_000, "last_price": 12.3,
-                "last_decision": "2026-11-26 13:57 planned",
+                "last_decision": "2026-11-26 13:57 sent",
                 "note": "факт позиции счёта",
             }])
             row = store.get_runtime("live-2")

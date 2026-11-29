@@ -36,7 +36,6 @@ ROOT = Path(__file__).resolve().parent.parent
 LIVE = ROOT / "results" / "live.csv"
 PAPER = ROOT / "results" / "paper.csv"
 HEALTH = ROOT / "results" / "health.json"
-SHADOW = ROOT / "results" / "shadow.json"
 ROLLOVER = ROOT / "results" / "rollover_run.json"
 STOP = ROOT / "results" / "STOP"
 STOP_REAL = ROOT / "results" / "STOP_REAL"
@@ -192,7 +191,7 @@ def action_view(store: RobotStore, iid: str, action: str,
                 payload: dict | None = None) -> dict:
     if action == "close":
         try:
-            return pos.close_instance(store, iid, dry_run=False)
+            return pos.close_instance(store, iid)
         except pos.OpError as exc:
             raise HTTPException(400, str(exc))
     if action == "promote":
@@ -624,8 +623,7 @@ def mm_rebalance(iid: str, payload: dict | None = None,
     """Ребалансировка фонда денежного рынка (по образцу TmonRebalancer)."""
     try:
         result = pos.mm_rebalance(
-            store, iid, dry_run=False,
-            regime=(payload or {}).get("regime"))
+            store, iid, regime=(payload or {}).get("regime"))
         invalidate_analytics()
         return result
     except pos.OpError as exc:
@@ -637,8 +635,7 @@ def mm_close(iid: str, store: RobotStore = Depends(get_store)):
     try:
         fund = pos._context(store, iid)["params"].get("symbol")
         result = pos.close_instance(
-            store, iid, dry_run=False,
-            symbol=str(fund) if fund else None)
+            store, iid, symbol=str(fund) if fund else None)
         invalidate_analytics()
         return result
     except pos.OpError as exc:
@@ -679,15 +676,12 @@ def _live_run_guard():
 
 
 def _live_run_view(payload: dict) -> dict:
-    """Ручной прогон боевого контура; `dry_run` — явная репетиция."""
+    """Ручной прогон боевого контура: заявки уходят сразу."""
     if STOP_REAL.exists():
         raise HTTPException(400, "установлен STOP_REAL — снимите перед запуском")
-    dry_run = bool(payload.get("dry_run"))
     day = str(payload.get("day") or date.today().isoformat())
-    cmd = [sys.executable, str(ROOT / "scripts" / "34_live_execute.py")]
-    if dry_run:
-        cmd.append("--dry-run")
-    cmd += ["--day", day]
+    cmd = [sys.executable, str(ROOT / "scripts" / "34_live_execute.py"),
+           "--day", day]
     with _live_run_guard():
         try:
             proc = subprocess.run(cmd, cwd=ROOT, env=dict(os.environ), capture_output=True,
@@ -704,10 +698,9 @@ def _live_run_view(payload: dict) -> dict:
         log = ROOT / "results" / "live_manual.log"
         with log.open("a", encoding="utf-8") as f:
             f.write(f"{datetime.now().isoformat(timespec='seconds')} "
-                    f"{'dry-run' if dry_run else 'live'} "
-                    f"day={day} rc={proc.returncode} {proc.stdout.strip()[:160]}\n")
+                    f"live day={day} rc={proc.returncode} {proc.stdout.strip()[:160]}\n")
         invalidate_analytics()  # прогон мог изменить позиции/equity
-        return {"ok": proc.returncode == 0, "dry_run": dry_run, "summary": summary,
+        return {"ok": proc.returncode == 0, "summary": summary,
                 "stdout": proc.stdout.strip()[-800:], "stderr": proc.stderr.strip()[-400:]}
 
 
@@ -789,7 +782,6 @@ def live_state_view() -> dict:
         "stop_real_note": stop_real_note(STOP_REAL),
         "paper_days": len(days),
         "health": _json_file(HEALTH),
-        "shadow": _json_file(SHADOW),
         "rollover": _json_file(ROLLOVER),
     }
 
@@ -848,7 +840,6 @@ def scheduler_runs(limit: int = 50, job_id: str | None = None,
 @router.get("/scheduler/state")
 def scheduler_state(store: RobotStore = Depends(get_store)):
     return {
-        "shadow": scheduler.shadow(),
         "jobs": len(store.list_jobs()),
         "runs": len(store.list_runs(limit=200)),
         "log": scheduler.LOG.name,

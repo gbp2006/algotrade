@@ -51,10 +51,8 @@ def backup_age_hours(now: datetime | None = None) -> float | None:
     return max(0.0, ((now or datetime.now()) - made).total_seconds() / 3600)
 
 
-TIMERS = ["algotrading-daily.timer", "algotrading-morning.timer",
-          "algotrading-friday.timer", "algotrading-update-live.timer",
-          "algotrading-shadow.timer", "algotrading-backup.timer",
-          "algotrading-web.service"]
+TIMERS = ["algotrading-web.service", "algotrading-scheduler.service",
+          "algotrading-update-live.timer", "algotrading-backup.timer"]
 MAX_LOOKBACK = 5  # сколько последних торговых дней проверять
 
 

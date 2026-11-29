@@ -184,8 +184,9 @@ def _cash_flow_poll_loop() -> None:
 def _warm_cache() -> None:
     """Подогреть тяжёлые вызовы `/api/state`, чтобы первый запрос не ждал сеть."""
     jobs = [quote, price_series,
-            lambda: timer_state("algotrading-morning.timer"),
-            lambda: timer_state("algotrading-daily.timer"),
+            lambda: timer_state("algotrading-scheduler.service"),
+            lambda: timer_state("algotrading-update-live.timer"),
+            lambda: timer_state("algotrading-backup.timer"),
             lambda: timer_state("algotrading-web.service")]
     for job in jobs:
         try:
@@ -393,12 +394,11 @@ def config_stats(cfg, rows: list[dict], price: float | None = None) -> dict:
 @app.get("/robots", response_class=HTMLResponse)
 @app.get("/accounts", response_class=HTMLResponse)
 @app.get("/health", response_class=HTMLResponse)
-# Все восемь разделов панели меняют URL через history.pushState; обновление
+# Все семь разделов панели меняют URL через history.pushState; обновление
 # страницы или прямая ссылка должна открывать тот же раздел, а не 404.
 @app.get("/portfolio", response_class=HTMLResponse)
 @app.get("/charts", response_class=HTMLResponse)
 @app.get("/library", response_class=HTMLResponse)
-@app.get("/simulation", response_class=HTMLResponse)
 @app.get("/history", response_class=HTMLResponse)
 @app.get("/logs", response_class=HTMLResponse)
 @app.get("/ui", response_class=HTMLResponse)
@@ -480,8 +480,9 @@ def state():
         "portfolio": portfolio,
         "health": {
             "status": "OK" if ok else "PROBLEMS",
-            "timers": {"morning": timer_state("algotrading-morning.timer"),
-                       "daily": timer_state("algotrading-daily.timer"),
+            "timers": {"scheduler": timer_state("algotrading-scheduler.service"),
+                       "update_live": timer_state("algotrading-update-live.timer"),
+                       "backup": timer_state("algotrading-backup.timer"),
                        "web": timer_state("algotrading-web.service")},
             "stop": STOP.exists(),
             "watchdog": wd,
@@ -660,15 +661,6 @@ def api_quote(config: str | None = None):
             **quote(config), "ts_now": datetime.now(MSK).strftime("%H:%M:%S")}))
     except Exception as e:  # noqa: BLE001
         return JSONResponse({"error": str(e)[:160]})
-
-
-@app.post("/api/stop")
-def toggle_stop():
-    if STOP.exists():
-        STOP.unlink()
-        return {"stop": False}
-    STOP.write_text(datetime.now(MSK).isoformat(), encoding="utf-8")
-    return {"stop": True}
 
 
 @app.post("/api/alerts/ack")

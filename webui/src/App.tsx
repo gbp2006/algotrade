@@ -11,7 +11,6 @@ import { Portfolio } from './sections/Portfolio';
 import { Charts } from './sections/Charts';
 import { Library } from './sections/Library';
 import { Robots } from './sections/Robots';
-import { Simulation } from './sections/Simulation';
 import { Accounts } from './sections/Accounts';
 import { History } from './sections/History';
 import { Logs } from './sections/Logs';
@@ -21,7 +20,6 @@ const sections: { id: Section; label: string; icon: string; path: string }[] = [
   { id: 'charts', label: 'Торговля и графики', icon: '⌁', path: '/charts' },
   { id: 'library', label: 'Библиотека', icon: '▤', path: '/library' },
   { id: 'robots', label: 'Роботы и алгоритмы', icon: '🤖', path: '/robots' },
-  { id: 'simulation', label: 'Тестирование', icon: '▶', path: '/simulation' },
   { id: 'accounts', label: 'Счета и брокеры', icon: '▣', path: '/accounts' },
   { id: 'history', label: 'Операции и сделки', icon: '≡', path: '/history' },
   { id: 'logs', label: 'Логи и диагностика', icon: '⚙', path: '/logs' },
@@ -32,7 +30,6 @@ const content: Record<Section, () => JSX.Element> = {
   charts: Charts,
   library: Library,
   robots: Robots,
-  simulation: Simulation,
   accounts: Accounts,
   history: History,
   logs: Logs,
@@ -90,16 +87,10 @@ export function App() {
   useEffect(() => {
     const data = analytics.data;
     if (!data) return;
-    const cached = [
-      ...data.real.map((account) => ({
-        id: account.id, label: account.label, mode: 'live' as const,
-        equity: account.equity, cachedAt: 0,
-      })),
-      ...data.virtual.map((account) => ({
-        id: account.id, label: account.label, mode: 'paper' as const,
-        equity: account.equity, cachedAt: 0,
-      })),
-    ];
+    const cached = data.real.map((account) => ({
+      id: account.id, label: account.label, mode: 'live' as const,
+      equity: account.equity, cachedAt: 0,
+    }));
     void hydrate({ accounts: cached });
   }, [analytics.data]);
 
@@ -141,11 +132,11 @@ export function App() {
       <main className="min-w-0 flex-1">
         <header className="sticky top-0 z-20 flex flex-wrap items-center gap-3 border-b border-line bg-canvas px-5 py-3 backdrop-blur">
           <div className="flex rounded-lg border border-line p-0.5">
-            {(['ALL', 'TEST', 'LIVE'] as const).map((mode) => (
+            {(['ALL', 'LIVE'] as const).map((mode) => (
               <button key={mode} type="button" className={`rounded-md px-3 py-1 text-[11px] ${
                 ui.mode === mode ? 'bg-accent text-white' : 'text-muted'}`}
                 onClick={() => ui.setMode(mode)}>
-                {mode === 'ALL' ? 'Все' : mode === 'TEST' ? 'Тестовые' : 'Боевые'}
+                {mode === 'ALL' ? 'Все' : 'Боевые'}
               </button>
             ))}
           </div>
