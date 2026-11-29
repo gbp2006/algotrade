@@ -190,16 +190,24 @@ export function DataTable<T>({ data, columns, empty = 'Данных пока н�
                 <div className="panel-title mb-2">Быстрый фильтр по колонкам</div>
                 <div className="grid gap-2">
                   {filterColumns.map(({ column, field }) => (
-                    <label key={field} className="text-[11px] text-muted">
-                      {columnLabel(column)}
-                      <select className="input mt-1 w-full" value={String(currentFilter(field))}
-                        onChange={(e) => setFilter(field, e.target.value)}>
-                        <option value="">Все</option>
+                    <div key={field} className="text-[11px] text-muted">
+                      <div>{columnLabel(column)}</div>
+                      <div className="mt-1 flex flex-wrap gap-1">
+                        <button type="button"
+                          className="rounded border border-line px-2 py-0.5 text-[11px]"
+                          onClick={() => setFilter(field, '')}>Все</button>
                         {columnValues(data, field).map((value) => (
-                          <option key={value} value={value}>{formatFilterValue(value, field)}</option>
+                          <button key={value} type="button"
+                            className={`rounded border px-2 py-0.5 text-[11px] ${
+                              currentFilter(field) === value
+                                ? 'border-accent bg-accent text-white'
+                                : 'border-line hover:bg-elevated'}`}
+                            onClick={() => setFilter(field, value)}>
+                            {formatFilterValue(value, field)}
+                          </button>
                         ))}
-                      </select>
-                    </label>
+                      </div>
+                    </div>
                   ))}
                   {!filterColumns.length && (
                     <span className="text-[11px] text-muted">Фильтруемых колонок нет</span>
