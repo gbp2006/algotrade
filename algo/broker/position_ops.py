@@ -292,6 +292,12 @@ def mm_rebalance(store: Any, iid: str, *,
     ctx = _context(store, iid)
     ctx["store"] = store
     p = ctx["params"]
+    # Расписание фонда может быть включено у робота на паузе (так создаются
+    # новые копии из Библиотеки). Пока робот не запущен явным «Старт», заявок нет.
+    status = str(ctx["inst"].get("status") or "active")
+    if status != "active":
+        return {"ok": True, "skipped": True, "reason": f"робот {status}",
+                "symbol": str(p.get("symbol") or "FMMM@MISX")}
     mode = str(regime or p.get("regime") or "TwiceADay")
     if mode == "Off":
         return {"ok": True, "skipped": True, "reason": "режим Off"}

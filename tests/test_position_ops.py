@@ -215,6 +215,20 @@ class TestCloseInstance(unittest.TestCase):
 class TestFundQuoteAge(unittest.TestCase):
     """Продажа паёв должна пользоваться тем же лимитом возраста, что и покупка."""
 
+    def test_paused_robot_does_not_rebalance(self):
+        inst = {"id": "mm-1", "mode": "live", "account": "A1",
+                "status": "paused", "instrument": "CASH", "key_ref": "",
+                "params_json": json.dumps({
+                    "regime": "TwiceADay", "symbol": "FMMM@MISX",
+                    "min_balance": 5000, "max_quote_age_sec": 3600,
+                })}
+        store = CloseStore([live_account()], {"FMMM@MISX": 10}, [inst])
+        with close_env(store):
+            result = pos.mm_rebalance(store, "mm-1")
+        self.assertTrue(result["ok"])
+        self.assertTrue(result["skipped"])
+        self.assertEqual(store.brokers["A1"].sent, [])
+
     def test_onlyclose_accepts_robot_quote_age(self):
         inst = {"id": "mm-1", "mode": "live", "account": "A1",
                 "instrument": "CASH", "key_ref": "",
