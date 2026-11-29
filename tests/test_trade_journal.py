@@ -51,6 +51,52 @@ class TestTradeJournal(unittest.TestCase):
             self.assertEqual(len(tj.records(limit=10, path=db)), 1)
             self.assertEqual(tj.records(limit=10, path=db)[0]["status"], "sent")
 
+    def test_reservation_blocks_duplicate_and_finalizes_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "trades.db"
+            self.assertTrue(tj.reserve(row("res"), db))
+            self.assertTrue(tj.exists_active("res", db))
+            self.assertFalse(tj.reserve(row("res"), db))
+            self.assertFalse(tj.append(row("res", "sent"), db))  # без allow_pending
+            self.assertTrue(tj.append(row("res", "sent"), db, allow_pending=True))
+            self.assertFalse(tj.append(row("res", "filled"), db, allow_pending=True))
+            self.assertEqual(tj.records(limit=10, path=db)[0]["status"], "sent")
+
+    def test_stale_pending_released_when_broker_has_no_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "trades.db"
+            old = row("stale", "pending")
+            old["ts"] = "2026-01-01T00:00:00"
+            tj.append(old, db)
+
+            class Broker:
+                def orders(self, account):
+                    return []
+
+            out = tj.refresh_executions(Broker(), "2102993", path=db)
+            self.assertEqual(out["checked"], 1)
+            self.assertFalse(tj.exists_active("stale", db))
+            self.assertEqual(tj.records(limit=10, path=db)[0]["status"], "error")
+
+    def test_pending_with_broker_order_writes_mirror(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "trades.db"
+            csv_path = Path(tmp) / "live.csv"
+            tj.reserve(row("filled-pending"), db)
+
+            class Broker:
+                def orders(self, account):
+                    return [{"order": {"client_order_id": "filled-pending"},
+                             "status": "ORDER_STATUS_FILLED",
+                             "executed_quantity": 1, "limit_price": 12.3,
+                             "transact_at": "2026-11-29T13:50:00"}]
+
+            out = tj.refresh_executions(Broker(), "2102993", path=db,
+                                        csv_path=csv_path)
+            self.assertEqual(out["updated"], 1)
+            self.assertEqual(tj.executed_qty("filled-pending", db), 1)
+            self.assertIn("filled", csv_path.read_text(encoding="utf-8"))
+
     def test_records_filtered_by_account(self):
         with tempfile.TemporaryDirectory() as tmp:
             db = Path(tmp) / "trades.db"

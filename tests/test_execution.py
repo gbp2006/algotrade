@@ -71,6 +71,48 @@ class TestGateway(unittest.TestCase):
         self.assertEqual((first.status, second.status), ("sent", "duplicate"))
         self.assertEqual(len(self.broker.calls), 1)
 
+    def test_client_id_reserved_before_broker_call(self):
+        seen = []
+        db = self.gw.journal_db
+
+        class CheckingBroker(FakeBroker):
+            def place_limit(self, *args, **kwargs):
+                cid = kwargs.get("client_order_id") or (args[-1] if args else None)
+                seen.append(any(r["client_order_id"] == cid
+                                and r["status"] == "pending"
+                                for r in tj.records(limit=10, path=db)))
+                return super().place_limit(*args, **kwargs)
+
+        gw = ex.OrderGateway(CheckingBroker(), journal=self.journal)
+        self.assertTrue(gw.submit(order()).sent)
+        self.assertEqual(seen, [True])
+
+    def test_parallel_gateway_sees_pending_and_skips_send(self):
+        other_broker = FakeBroker()
+        other = ex.OrderGateway(other_broker, journal=self.journal)
+        seen = []
+
+        class NestedBroker(FakeBroker):
+            def place_limit(self, *args, **kwargs):
+                seen.append(other.submit(order()).status)
+                return super().place_limit(*args, **kwargs)
+
+        first = ex.OrderGateway(NestedBroker(), journal=self.journal)
+        self.assertTrue(first.submit(order()).sent)
+        self.assertEqual(seen, ["duplicate"])
+        self.assertEqual(len(other_broker.calls), 0)
+
+    def test_transport_error_releases_key_for_retry(self):
+        gw = ex.OrderGateway(FakeBroker(fail=True), journal=self.journal)
+        failed = gw.submit(order())
+        self.assertEqual(failed.status, "error")
+        self.assertFalse(tj.exists_active(ex.client_order_id(order().client_id),
+                                          self.gw.journal_db))
+        broker = FakeBroker()
+        retry = ex.OrderGateway(broker, journal=self.journal)
+        self.assertTrue(retry.submit(order()).sent)
+        self.assertEqual(len(broker.calls), 1)
+
     def test_limits(self):
         cases = [
             (ex.Limits(max_qty=10), {}),

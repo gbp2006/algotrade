@@ -52,7 +52,6 @@ from algo import robot_trade  # noqa: E402
 
 PAPER = ROOT / "results" / "paper.csv"
 LIVE = ROOT / "results" / "live.csv"
-STOP = ROOT / "results" / "STOP"
 SUMMARY = ROOT / "results" / "live_run.json"
 MSK = timezone(timedelta(hours=3))
 
@@ -211,9 +210,6 @@ def main(argv: list[str] | None = None) -> int:
     # Локов и файлового STOP больше нет: повторный прогон ловит client_id
     # в журнале, а авария ставит робота на паузу (ADR 27.11/29.11).
     try:
-        if STOP.exists():
-            print("STOP бумаги установлен: заявки не отправляются")
-            return 0
         try:
             settings = live_settings_from_store()
         except SettingsError as exc:

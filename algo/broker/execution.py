@@ -1,8 +1,9 @@
 """Безопасный слой исполнения заявок, подключённый к живым роботам.
 
 Заявка уходит только от активного робота на включённом счёте LIVE по включённому
-заданию `inst:*` (ADR 27.11). Каждая заявка проходит STOP, проверки лимитов
-и цены, пишется в `results/live.csv` и не отправляется повторно при сбое.
+заданию `inst:*` (ADR 27.11). Каждая заявка проходит проверки лимитов и цены,
+пишется в `results/live.csv` и не отправляется повторно при сбое: `client_id`
+резервируется в журнале ещё до вызова брокера (ADR 29.11).
 Репетиций нет: шлюз либо отправляет заявку, либо пишет причину отказа.
 """
 
@@ -91,8 +92,8 @@ class OrderGateway:
         with self.journal.open(encoding="utf-8") as f:
             return [r for r in csv.DictReader(f) if "client_id" in r]
 
-    def _write(self, order: Order, result: Result) -> Result:
-        row = {
+    def _row(self, order: Order, result: Result) -> dict[str, Any]:
+        return {
             "ts": datetime.now().isoformat(timespec="seconds"),
             "client_id": order.client_id,
             "client_order_id": result.client_order_id, "order_id": result.order_id,
@@ -104,10 +105,14 @@ class OrderGateway:
             "account": order.account, "pricing": order.pricing,
             "order_type": order.order_type,
         }
+
+    def _write(self, order: Order, result: Result, *,
+               allow_pending: bool = False) -> Result:
+        row = self._row(order, result)
         # Полный ответ брокера — в отдельную таблицу: поле response в orders/CSV
         # оставлено коротким для человека, но диагностика терять его не должна.
         tj.store_response(result.client_order_id, result.response, self.journal_db)
-        tj.append(row, self.journal_db)  # источник правды, идемпотентно
+        tj.append(row, self.journal_db, allow_pending=allow_pending)
         self.journal.parent.mkdir(parents=True, exist_ok=True)
         new = not self.journal.exists()
         with self.journal.open("a", newline="", encoding="utf-8") as f:
@@ -150,8 +155,10 @@ class OrderGateway:
 
         Разрешение на заявку определяется маршрутизацией счёта (только LIVE),
         активным роботом и включённым заданием; отдельного env-флага и файлового
-        STOP-флага больше нет (ADR 27.11/29.11). Отказ пишется в журнал со
-        статусом `rejected` или `duplicate`, но заявка никуда не уходит.
+        STOP-флага больше нет (ADR 27.11/29.11). Перед сетью ключ резервируется
+        в журнале (`pending`) — параллельный прогон получит `duplicate`, даже
+        если проверка дубля выше уже прошла. Отказ пишется в журнал,
+        но заявка никуда не уходит.
         """
         cid = client_order_id(order.client_id)
 
@@ -168,6 +175,18 @@ class OrderGateway:
         if reason:
             return self._write(order, Result("rejected", reason,
                                              client_order_id=cid))
+        # Атомарная резервация ключа до вызова брокера (ADR 29.11): UNIQUE в БД
+        # закрывает окно между exists_active() и отправкой заявки.
+        try:
+            reserved = tj.reserve(self._row(order, Result(
+                "pending", "", client_order_id=cid)), self.journal_db)
+        except Exception as exc:  # noqa: BLE001 — без журнала заявку не отправляем
+            return Result("error", f"журнал недоступен: {type(exc).__name__}",
+                          client_order_id=cid)
+        if not reserved:
+            return self._write(order, Result(
+                "duplicate", "client_id уже зарезервирован другим прогоном",
+                client_order_id=cid))
         try:
             acc = account or order.account
             if order.order_type == "market":
@@ -188,11 +207,12 @@ class OrderGateway:
             if found is not None:
                 return self._write(order, Result(
                     "uncertain", "ответ потерян, заявка найдена на сервере",
-                    found, cid, order_id_from(found)))
+                    found, cid, order_id_from(found)), allow_pending=True)
             return self._write(order, Result(
-                "error", f"{type(exc).__name__}: {exc}"[:200], client_order_id=cid))
+                "error", f"{type(exc).__name__}: {exc}"[:200],
+                client_order_id=cid), allow_pending=True)
         return self._write(order, Result(
-            "sent", "", response, cid, order_id_from(response)))
+            "sent", "", response, cid, order_id_from(response)), allow_pending=True)
 
 
 def _scalar(value: Any) -> float:

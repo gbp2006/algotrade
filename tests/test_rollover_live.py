@@ -50,7 +50,6 @@ class TestRolloverRunnerSafety(unittest.TestCase):
             patches = [
                 mock.patch.object(rl, "LIVE", d / "live.csv"),
                 mock.patch.object(rl, "SUMMARY", d / "rollover_run.json"),
-                mock.patch.object(rl, "STOP", d / "STOP"),
                 mock.patch.object(rl, "journal_positions",
                                   lambda account, journal=None: ({}, 0)),
                 mock.patch.object(rl, "FinamBroker", lambda: Broker()),
@@ -93,7 +92,6 @@ class TestRolloverRunnerSafety(unittest.TestCase):
             patches = [
                 mock.patch.object(rl, "LIVE", d / "live.csv"),
                 mock.patch.object(rl, "SUMMARY", d / "rollover_run.json"),
-                mock.patch.object(rl, "STOP", d / "STOP"),
                 mock.patch.object(rl, "journal_positions",
                                   lambda account, journal=None: ({"CNYRUBF@RTSX": 2}, 0)),
                 mock.patch.object(rl, "reconcile_guard", side_effect=guard),

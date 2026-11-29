@@ -2,7 +2,7 @@
 
 Формы уходят на биржу; `--arm` принят для совместимости и ничего не меняет
 (ADR 27.11). Лимиты и идемпотентность действуют так же, как в ежедневном боевом
-раннере; файлового STOP_REAL больше нет (ADR 29.11).
+раннере; файлового STOP больше нет — останов только из панели (ADR 29.11).
 
 Запуск: ./run.sh rollover [--day YYYY-MM-DD]
 """
@@ -40,7 +40,6 @@ from algo.rollover import is_perpetual, plan_roll, roll_decision  # noqa: E402
 from algo.rollover_integration import volumes_for  # noqa: E402
 
 LIVE = ROOT / "results" / "live.csv"
-STOP = ROOT / "results" / "STOP"
 SUMMARY = ROOT / "results" / "rollover_run.json"
 
 
@@ -60,11 +59,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="переложиться за N календарных дней до экспирации")
     args = ap.parse_args(argv)
 
-    # Локи убраны (ADR 27.11): дубли отсекает UNIQUE client_order_id в журнале.
+    # Локи и файловый STOP убраны: дубли отсекает резервация client_id в журнале.
     try:
-        if STOP.exists():
-            print("STOP бумаги установлен: перекладка пропущена")
-            return 0
         try:
             settings = live_settings_from_store()
         except SettingsError as exc:

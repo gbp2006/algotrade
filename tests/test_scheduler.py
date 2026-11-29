@@ -147,12 +147,14 @@ class TestScheduler(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp = Path(tmp)
             store = mock.Mock()
+            # Устаревший файловый STOP больше не блокирует живое задание.
+            (tmp / "STOP").write_text("1", encoding="utf-8")
             with mock.patch.multiple(sch, STATE=tmp / "state.json",
-                                     LOG=tmp / "scheduler.log",
-                                     STOP=tmp / "STOP"), \
+                                     LOG=tmp / "scheduler.log"), \
                  mock.patch.object(sch.subprocess, "run", return_value=mock.Mock(
                      returncode=0, stdout="ok", stderr="")) as run:
                 sch._execute(job, datetime(2026, 11, 27, 13, 50), 1, store)
+                self.assertEqual(run.call_count, 1)
         env = run.call_args.kwargs["env"]
         self.assertEqual(env["ALGO_JOB_OWNER"], "r1")
 

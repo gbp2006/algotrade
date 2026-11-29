@@ -19,7 +19,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PAPER = ROOT / "results" / "paper.csv"
 HEALTH = ROOT / "results" / "health.json"
-STOP = ROOT / "results" / "STOP"
 BACKUP_STATE = ROOT / "results" / "backup.json"
 BACKUP_MAX_AGE_HOURS = 36  # ежедневный бэкап в 03:00 + запас на один пропуск
 
@@ -157,8 +156,6 @@ def check() -> dict:
         if not systemd_active(t):
             problems.append(f"{t}: не активен")
 
-    if STOP.exists():
-        warnings.append("стоп-флаг установлен — торговля остановлена вручную")
     warnings.extend(fund_parking_warnings())
 
     backup_age = backup_age_hours(now)
@@ -171,7 +168,7 @@ def check() -> dict:
     # архив нужен только для бэктестов, которые живут на проверяющем ПК.
 
     # Бумажный журнал удалён с WSL: тестовые прогоны делаются на десктопе.
-    # Живой контур проверяется по STOP/бэкапам/свежести котировок и заявок.
+    # Живой контур проверяется по бэкапам, свежести котировок и заявок.
 
     return {
         "checked": now.strftime("%Y-%m-%d %H:%M:%S"),

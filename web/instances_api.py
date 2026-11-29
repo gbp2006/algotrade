@@ -785,6 +785,7 @@ def live_state_view() -> dict:
     return {
         "routing": "только счета LIVE; виртуальные не торгуют",
         "live_trading_enabled": bool((live_control.status() or {}).get("enabled")),
+        # Устаревший файловый флаг: справочно, заявки и задания не блокирует.
         "stop_paper": STOP.exists(),
         "paper_days": len(days),
         "health": _json_file(HEALTH),

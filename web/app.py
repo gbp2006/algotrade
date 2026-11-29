@@ -484,6 +484,7 @@ def state():
                        "update_live": timer_state("algotrading-update-live.timer"),
                        "backup": timer_state("algotrading-backup.timer"),
                        "web": timer_state("algotrading-web.service")},
+            # Справочно: устаревший бумажный флаг, на бой не влияет (ADR 29.11).
             "stop": STOP.exists(),
             "watchdog": wd,
             "alerts": {"digest": digest, "seen": seen,

@@ -67,12 +67,10 @@ class TestAccountIsolation(unittest.TestCase):
         plans = {("A1", ""): {"CNYRUBF@RTSX": dict(plan, robots=["r1"])},
                  ("A2", ""): {"CNYRUBF@RTSX": dict(plan, robots=["r2"])}}
         FakeGateway.seen = []
-        stopped = SimpleNamespace(exists=lambda: False)
 
         with tempfile.TemporaryDirectory() as tmp:
             summary = Path(tmp) / "live_run.json"
             patches = (
-                mock.patch.object(mod, "STOP", stopped),
                 mock.patch.object(mod, "live_settings_from_store", return_value=settings),
                 mock.patch.object(mod, "collect_signals", return_value=(plans, [], [])),
                 mock.patch.object(mod, "FinamBroker", BrokerFactory),
@@ -111,13 +109,11 @@ class TestAccountIsolation(unittest.TestCase):
                 "exposures": [2.0], "when": "13:50"}
         plans = {("A2", ""): {"CNYRUBF@RTSX": dict(plan)}}
         FakeGateway.seen = []
-        stopped = SimpleNamespace(exists=lambda: False)
         pause = mock.Mock()
 
         with tempfile.TemporaryDirectory() as tmp:
             summary = Path(tmp) / "live_run.json"
             patches = (
-                mock.patch.object(mod, "STOP", stopped),
                 mock.patch.object(mod, "live_settings_from_store", return_value=settings),
                 mock.patch.object(mod, "collect_signals", return_value=(plans, [], [])),
                 mock.patch.object(mod, "FinamBroker", BrokerFactory),
@@ -173,12 +169,10 @@ class TestAccountIsolation(unittest.TestCase):
         def broker_positions(broker, account):
             return dict(state["pos"])
 
-        stopped = SimpleNamespace(exists=lambda: False)
         with tempfile.TemporaryDirectory() as tmp:
             journal = Path(tmp) / "live.csv"
             summary = Path(tmp) / "live_run.json"
             patches = (
-                mock.patch.object(mod, "STOP", stopped),
                 mock.patch.object(mod, "live_settings_from_store", return_value=settings),
                 mock.patch.object(mod, "collect_signals", return_value=(plans, [], [])),
                 mock.patch.object(mod, "FinamBroker", FillBroker),
@@ -235,7 +229,6 @@ class TestPerInstanceRun(unittest.TestCase):
         with mock.patch.dict("os.environ", env), \
              mock.patch.object(mod, "live_settings_from_store",
                                return_value=self.settings), \
-             mock.patch.object(mod, "STOP", SimpleNamespace(exists=lambda: False)), \
              mock.patch.object(mod, "FinamBroker"), \
              mock.patch.object(mod, "account_equity", return_value=100_000.0), \
              mock.patch.object(mod, "collect_signals", return_value=({}, [], [])) as collect, \
@@ -253,8 +246,7 @@ class TestPerInstanceRun(unittest.TestCase):
         with mock.patch.dict("os.environ", {"ALGO_JOB_OWNER": "r1"}):
             with mock.patch.object(mod, "live_settings_from_store",
                                    return_value=self.settings), \
-                 mock.patch.object(mod, "STOP", SimpleNamespace(exists=lambda: False)), \
-                     mock.patch.object(mod, "FinamBroker"), \
+                         mock.patch.object(mod, "FinamBroker"), \
                  mock.patch.object(mod, "account_equity", return_value=100_000.0), \
                  mock.patch.object(mod, "collect_signals",
                                    return_value=({}, [], [])) as collect, \

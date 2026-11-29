@@ -84,9 +84,11 @@ def connect(path: Path | None = None) -> Iterator[sqlite3.Connection]:
 
 
 # Статусы, при которых заявка могла уйти брокеру: повторная отправка с тем же
-# client_id запрещена. `planned` осталось только в старых записях; `rejected`,
-# `blocked` и `error` означают, что заявки на бирже нет — повтор разрешён.
-ACTIVE_STATUSES = ("sent", "filled", "partial", "uncertain")
+# client_id запрещена. `pending` — резервация ключа до вызова брокера (ADR 29.11);
+# `planned` осталось только в старых записях; `rejected`, `blocked` и `error`
+# означают, что заявки на бирже нет — повтор разрешён.
+ACTIVE_STATUSES = ("pending", "sent", "filled", "partial", "uncertain")
+PENDING_TTL_SEC = 300
 
 
 def exists(client_order_id: str, path: Path | None = None) -> bool:
@@ -106,13 +108,15 @@ def exists_active(client_order_id: str, path: Path | None = None) -> bool:
         ).fetchone() is not None
 
 
-def append(row: dict[str, Any], path: Path | None = None) -> bool:
-    """Записать статус заявки. False = реальная заявка уже была (дубль).
+def append(row: dict[str, Any], path: Path | None = None, *,
+           allow_pending: bool = False) -> bool:
+    """Записать статус заявки. False = ключ уже занят активной заявкой.
 
     UNIQUE по `client_order_id` сохраняет одну строку на решение. Если решение
     уже записано как `rejected`/`blocked`/`error` (или `planned` в старом
-    журнале), повторный проход ОБНОВЛЯЕТ строку до нового статуса, а не
-    отбрасывается. Переход из активного статуса запрещён.
+    журнале), повторный проход ОБНОВЛЯЕТ строку до нового статуса. Переход из
+    активного статуса запрещён; `allow_pending=True` разрешает только перевод
+    нашей резервации `pending` в окончательный статус.
     """
     cid = str(row.get("client_order_id") or "")
     if not cid:
@@ -133,15 +137,29 @@ def append(row: dict[str, Any], path: Path | None = None) -> bool:
         old = c.execute("SELECT status FROM orders WHERE client_order_id=?",
                         (cid,)).fetchone()
         if old is not None:
-            if str(old["status"]) in ACTIVE_STATUSES:
-                return False
-            c.execute(
-                "UPDATE orders SET ts=?, client_id=?, order_id=?, config=?, "
-                "symbol=?, side=?, qty=?, price=?, multiplier=?, status=?, "
-                "reason=?, response=?, account=?, pricing=?, order_type=? "
-                "WHERE client_order_id=?",
-                (*values[:2], *values[3:], cid),  # client_order_id — в WHERE
-            )
+            status = str(old["status"])
+            if status in ACTIVE_STATUSES:
+                if status != "pending" or not allow_pending:
+                    return False
+                # Финализируем резервацию только если её ещё не закрыл
+                # параллельный процесс: условие WHERE делает перевод атомарным.
+                cur = c.execute(
+                    "UPDATE orders SET ts=?, client_id=?, order_id=?, config=?, "
+                    "symbol=?, side=?, qty=?, price=?, multiplier=?, status=?, "
+                    "reason=?, response=?, account=?, pricing=?, order_type=? "
+                    "WHERE client_order_id=? AND status='pending'",
+                    (*values[:2], *values[3:], cid),  # client_order_id — в WHERE
+                )
+                if cur.rowcount == 0:
+                    return False
+            else:
+                c.execute(
+                    "UPDATE orders SET ts=?, client_id=?, order_id=?, config=?, "
+                    "symbol=?, side=?, qty=?, price=?, multiplier=?, status=?, "
+                    "reason=?, response=?, account=?, pricing=?, order_type=? "
+                    "WHERE client_order_id=?",
+                    (*values[:2], *values[3:], cid),
+                )
         else:
             c.execute(
                 "INSERT INTO orders (ts, client_id, client_order_id, order_id, "
@@ -157,6 +175,15 @@ def append(row: dict[str, Any], path: Path | None = None) -> bool:
              str(row.get("reason") or "")[:200]),
         )
     return True
+
+
+def reserve(row: dict[str, Any], path: Path | None = None) -> bool:
+    """Атомарно занять `client_id` до вызова брокера (только в БД, без CSV).
+
+    UNIQUE и активный статус `pending` не дают двум прогонам отправить одну
+    заявку: второй получит False и шлюз вернёт `duplicate` ещё до сети.
+    """
+    return append({**row, "status": "pending", "reason": "резервация client_id"}, path)
 
 
 def records(limit: int = 100, *, account: str | None = None,
@@ -291,20 +318,43 @@ def mark_execution(client_order_id: str, *, status: str, executed_qty: float,
                     (cid, str(row["order_id"] or ""), now, str(row["symbol"] or ""),
                      str(row["side"] or ""), qty, fill_price,
                      str(row["account"] or ""), str(row["config"] or "")))
-    if csv_path is not None and csv_path.exists():
-        with csv_path.open(encoding="utf-8", newline="") as f:
-            rows = list(csv.DictReader(f))
+    if csv_path is not None:
+        mirror = Path(csv_path)
         changed = False
-        for r in rows:
-            if r.get("client_order_id") == cid:
-                r["status"] = status
-                r["reason"] = note[:200]
-                changed = True
-        if changed:
-            with csv_path.open("w", encoding="utf-8", newline="") as f:
+        rows: list[dict] = []
+        if mirror.exists():
+            with mirror.open(encoding="utf-8", newline="") as f:
+                rows = list(csv.DictReader(f))
+            for r in rows:
+                if r.get("client_order_id") == cid:
+                    r["status"] = status
+                    r["reason"] = note[:200]
+                    changed = True
+            if changed:
+                with mirror.open("w", encoding="utf-8", newline="") as f:
+                    w = csv.DictWriter(f, fieldnames=FIELDS)
+                    w.writeheader()
+                    w.writerows(rows)
+        if not changed:
+            # Резервация пишется только в БД; если заявка упала между резервацией
+            # и отправкой, итог надо дописать в зеркало, иначе модель позиций
+            # (которая читает CSV) не увидит исполнение.
+            row_out = {
+                "ts": now, "client_id": row["client_id"], "client_order_id": cid,
+                "order_id": row["order_id"], "config": row["config"],
+                "symbol": row["symbol"], "side": row["side"], "qty": row["qty"],
+                "price": f"{float(row['price'] or 0):.6f}",
+                "multiplier": row["multiplier"], "status": status,
+                "reason": note[:200], "response": "", "account": row["account"],
+                "pricing": row["pricing"], "order_type": row["order_type"],
+            }
+            new = not mirror.exists()
+            mirror.parent.mkdir(parents=True, exist_ok=True)
+            with mirror.open("a", encoding="utf-8", newline="") as f:
                 w = csv.DictWriter(f, fieldnames=FIELDS)
-                w.writeheader()
-                w.writerows(rows)
+                if new:
+                    w.writeheader()
+                w.writerow(row_out)
     return True
 
 
@@ -316,11 +366,18 @@ _STATUS_MAP = {
 }
 
 
+def _age_sec(ts: str) -> float:
+    try:
+        return (datetime.now() - datetime.fromisoformat(str(ts))).total_seconds()
+    except (TypeError, ValueError):
+        return 0.0
+
+
 def refresh_executions(broker: Any, account: str, *, path: Path | None = None,
                        csv_path: Path | None = None) -> dict:
-    """Сверить отправленные заявки с брокером и дописать исполнения в журнал."""
+    """Сверить заявки с брокером, включая зависшие резервации `pending`."""
     sent = [r for r in records(limit=500, account=account, path=path)
-            if r["status"] in ("sent", "partial", "uncertain")]
+            if r["status"] in ("pending", "sent", "partial", "uncertain")]
     if not sent:
         return {"checked": 0, "updated": 0, "details": {}}
     by_cid: dict[str, dict] = {}
@@ -334,10 +391,22 @@ def refresh_executions(broker: Any, account: str, *, path: Path | None = None,
     for r in sent:
         item = by_cid.get(r["client_order_id"])
         if item is None:
+            # Резервация без заявки у брокера: если прошло больше TTL, ключ
+            # освобождается — иначе упавший до отправки прогон блокировал бы
+            # символ навсегда. CSV-зеркала у резервации нет, правим только БД.
+            if r["status"] == "pending" and _age_sec(r["ts"]) > PENDING_TTL_SEC:
+                if mark_execution(r["client_order_id"], status="error",
+                                  executed_qty=0, detail="резервация без заявки у брокера",
+                                  path=path):
+                    updated += 1
             continue
         status = _STATUS_MAP.get(str(item.get("status") or ""), "")
         if not status:
-            continue
+            if r["status"] != "pending":
+                continue
+            # Заявка у брокера есть, но статус незнакомый — консервативно
+            # uncertain, чтобы следующий прогон не отправил дубль.
+            status = "uncertain"
         order = item.get("order", item)
         qty = _scalar(item.get("executed_quantity") or 0)
         qty = qty or (float(r["qty"]) if status == "filled" else 0.0)

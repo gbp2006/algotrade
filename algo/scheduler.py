@@ -1,8 +1,8 @@
 """Гибкий планировщик заданий для бумаги, боя и обслуживания данных.
 
 Каждое задание — это отдельная запись в `scheduler_jobs`: своё время, свои дни,
-свой интервал, свой таймаут, своя команда и своя политика STOP. Задания
-загружаются из store на каждом цикле, поэтому новые роботы и их расписания
+свой интервал, свой таймаут и своя команда. Задания загружаются из store
+на каждом цикле, поэтому новые роботы и их расписания
 появляются без перезапуска сервиса.
 
 Важно: режим задаётся одной переменной `ALGO_SCHEDULER_MODE`:
@@ -16,8 +16,9 @@
 - задания выполняются в пуле потоков — один зависший робот не блокирует остальных;
 - при сбое — повторы с задержкой, результат пишется в `scheduler_runs`;
 - если сервис был выключен, пропущенные слоты догоняются в окне catch-up
-  (только если у задания есть `catchup_template` с правильной датой реплея);
-- перед каждым заданием проверяются STOP-флаги.
+  (только если у задания есть `catchup_template` с правильной датой реплея).
+Останов торговли — только через панель (`live_control`, «Стоп» робота);
+файловый STOP убран из боевого контура (ADR 29.11).
 """
 
 from __future__ import annotations
@@ -38,7 +39,6 @@ ROOT = Path(__file__).resolve().parent.parent
 STATE = ROOT / "results" / "scheduler_state.json"
 LOG = ROOT / "results" / "scheduler.log"
 LOCK = ROOT / "results" / "scheduler.lock"
-STOP = ROOT / "results" / "STOP"
 MSK = timezone(timedelta(hours=3))
 
 MAX_WORKERS = 4
@@ -288,10 +288,8 @@ def format_command(command: str, slot: datetime) -> str:
 
 
 def _execute(job: Job, slot: datetime, run_id: int, st: RobotStore) -> None:
-    if job.stop_aware and STOP.exists():
-        _log(f"SKIP {job.id}: STOP")
-        st.finish_run(run_id, "skipped", "STOP-флаг")
-        return
+    # Поле stop_aware оставлено в контракте заданий, но файловый STOP больше
+    # не проверяется: останов — только кнопками панели (ADR 29.11).
     command = job.command
     if slot.date() != datetime.now(MSK).date() and job.catchup_template:
         command = job.catchup_template

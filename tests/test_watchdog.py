@@ -28,7 +28,6 @@ class TestWatchdog(unittest.TestCase):
         self.dir = Path(self.tmp.name)
         (self.dir / "results").mkdir()
         self.paper = self.dir / "results" / "paper.csv"
-        self.stop = self.dir / "results" / "STOP"
         self.addCleanup(self.tmp.cleanup)
 
     def _journal(self, day: str | None = None):
@@ -43,7 +42,6 @@ class TestWatchdog(unittest.TestCase):
         return [
             mock.patch.object(wd, "ROOT", self.dir),
             mock.patch.object(wd, "PAPER", self.paper),
-            mock.patch.object(wd, "STOP", self.stop),
             mock.patch.object(wd, "BACKUP_STATE", self.dir / "results" / "backup.json"),
             mock.patch.object(wd, "data_freshness", lambda: data_date),
             mock.patch.object(wd, "decision_configs",
