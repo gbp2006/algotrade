@@ -5,6 +5,7 @@ import {
   type ColumnDef, type ColumnFiltersState, type SortingState, type VisibilityState,
 } from '@tanstack/react-table';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { TABLE_MAX_HEIGHT } from '../lib/tableLayout';
 import { columnValues, filterValue, formatFilterValue, rowMatches } from '../lib/tableFilter';
 
 export function Card({ title, children, action, className = '' }: {
@@ -66,7 +67,7 @@ export function TabPanel({ value, children }: { value: string; children: ReactNo
 
 export function DataTable<T>({ data, columns, empty = 'Данных пока нет',
   sortable = false, columnToggle = false, searchable = false,
-  storageKey = '', maxHeight = '520px' }: {
+  storageKey = '', maxHeight = TABLE_MAX_HEIGHT }: {
   data: T[]; columns: ColumnDef<T, unknown>[]; empty?: string;
   sortable?: boolean; columnToggle?: boolean; searchable?: boolean;
   storageKey?: string; maxHeight?: string;
