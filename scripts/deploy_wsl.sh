@@ -3,7 +3,7 @@
 #
 #   ./scripts/deploy_wsl.sh              # dry-run: что изменится (по умолчанию)
 #   ./scripts/deploy_wsl.sh --apply      # скопировать + сверить md5
-#   ./scripts/deploy_wsl.sh --apply --restart  # ещё и перезапустить панель
+#   ./scripts/deploy_wsl.sh --apply --restart  # ещё и перезапустить панель и планировщик
 #   ./scripts/deploy_wsl.sh --list       # только список файлов whitelist'а
 #
 # Настройки: ALGO_WSL (по умолчанию wsl-algo), ALGO_WSL_DIR (по умолчанию
@@ -82,7 +82,9 @@ if [ "$APPLY" = 1 ]; then
     exit 3
   fi
   if [ "$RESTART" = 1 ]; then
-    ssh "$REMOTE" 'sudo -n systemctl restart algotrading-web.service && sudo -n systemctl is-active algotrading-web.service'
-    echo "панель перезапущена"
+    # Планировщик — долгоживущий процесс: без перезапуска он продолжает работать
+    # на старом коде даже после выкладки (например, без ALGO_JOB_OWNER).
+    ssh "$REMOTE" 'set -e; for unit in algotrading-web.service algotrading-scheduler.service; do sudo -n systemctl restart "$unit"; sudo -n systemctl is-active "$unit"; done'
+    echo "панель и планировщик перезапущены"
   fi
 fi

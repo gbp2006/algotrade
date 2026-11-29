@@ -27,6 +27,12 @@ class TestOpsConfig(unittest.TestCase):
         for pattern in ("infra/systemd/*.timer", "infra/logrotate/*"):
             self.assertIn(pattern, script)
 
+    def test_restart_reloads_web_and_scheduler(self):
+        script = (ROOT / "scripts" / "deploy_wsl.sh").read_text(encoding="utf-8")
+        block = script.split('if [ "$RESTART" = 1 ]; then', 1)[1]
+        self.assertIn("for unit in algotrading-web.service algotrading-scheduler.service", block)
+        self.assertIn("systemctl is-active", block)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -106,9 +106,10 @@ curl http://192.168.0.230/api/health
 cd webui && npm test     # Vitest
 cd webui && npm run build# сборка в webui/dist
 ./run.sh check-ui       # headless: 7 разделов, вкладки, правка счёта, deep-link, 0 ошибок JS
-./scripts/deploy_wsl.sh --apply --restart                # выкладка на WSL
+./scripts/deploy_wsl.sh --apply --restart                # выкладка на WSL; рестарт web и scheduler
 ./run.sh start-project   # НА WSL: PG → миграция → systemd → HTTP-проверка
 ./run.sh migrate-pg      # однократная миграция SQLite → PG (идемпотентна)
+python3 scripts/99_migrate_library.py  # одноразовая миграция связей и параметров Библиотеки
 ```
 
 Деплой идёт whitelist'ом **без `--delete`**: файлы, убранные из репозитория
@@ -161,7 +162,9 @@ mtime — иначе сервер поднимает старый байткод
 2. **Закоммитить и запушить.** Осмысленное сообщение коммита, `git push`.
    Незакоммиченная правка — черновик, а не результат.
 3. **Выложить и проверить на сервере.** `./scripts/deploy_wsl.sh --apply
-   --restart`, затем `node webui/check-all.mjs http://192.168.0.230/ui/`
+   --restart` (перезапускает `algotrading-web.service` и
+   `algotrading-scheduler.service` — планировщик долгоживущий и без рестарта
+   работает на старом коде), затем `node webui/check-all.mjs http://192.168.0.230/ui/`
    (все 7 разделов, регрессия правки счёта, 0 ошибок JS) и
    `curl http://192.168.0.230/api/health` (`status OK`, `problems=[]`).
    **Не давать ссылку пользователю и не говорить «готово» без этого шага.**

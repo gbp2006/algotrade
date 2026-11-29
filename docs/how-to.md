@@ -128,7 +128,7 @@ cd ~/algotrading
 ```bash
 ./scripts/deploy_wsl.sh              # dry-run: список изменений
 ./scripts/deploy_wsl.sh --apply      # скопировать и сверить md5
-./scripts/deploy_wsl.sh --apply --restart  # ещё и перезапустить панель
+./scripts/deploy_wsl.sh --apply --restart  # ещё и перезапустить панель и планировщик
 ```
 
 `--delete` **не применяется**: на WSL живут `.env`, архив, БД и журналы,
