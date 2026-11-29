@@ -5,6 +5,7 @@ import { api, keys } from '../lib/api';
 import { money, time } from '../lib/format';
 import { robotEquity } from '../lib/robotEquity';
 import { renamePayload, validateRename } from '../lib/renameForm';
+import { accountLabelsForRobot, formatLinks } from '../lib/robotLinks';
 import type { Robot, RuntimeState } from '../lib/types';
 import { useUi } from '../store/ui';
 import {
@@ -47,6 +48,8 @@ export function Robots() {
   const runtime = useQuery({ queryKey: keys.runtime, queryFn: api.runtime, refetchInterval: 30_000 });
   const analytics = useQuery({ queryKey: keys.analytics, queryFn: api.analytics, refetchInterval: 30_000 });
   const accounts = useQuery({ queryKey: keys.accounts, queryFn: api.accounts });
+  // Подписи счетов для колонки «Работают на счетах» — те же данные, что в «Счетах».
+  const accountList = accounts.data ?? [];
   const changes = useQuery({
     queryKey: ['robot-history', historyId],
     queryFn: () => api.instanceHistory(historyId),
@@ -164,6 +167,11 @@ export function Robots() {
         ))}
       </select>
     ) },
+    { id: 'accountLinks', header: 'Работают на счетах', enableSorting: false, cell: ({ row }) =>
+      <span className="text-[11px]"
+        title={accountLabelsForRobot(row.original, accountList).join(', ')}>
+        {formatLinks(accountLabelsForRobot(row.original, accountList))}
+      </span> },
     { accessorKey: 'mode', header: 'Режим', cell: ({ row }) => <Badge live={row.original.mode === 'live'} /> },
     { accessorKey: 'status', header: 'Статус', cell: ({ row }) => row.original.status },
     { accessorKey: 'position', header: 'Позиция', cell: ({ row }) => <span className="num">{row.original.position ?? 0}</span> },

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { api, keys } from '../lib/api';
 import { money, time } from '../lib/format';
+import { activeRobotsForAccount, formatLinks, robotLabel } from '../lib/robotLinks';
 import type { CashFlowRow } from '../lib/types';
 import { useUi } from '../store/ui';
 import {
@@ -22,6 +23,7 @@ interface AccountRow {
   equity: number | null;
   status: string;
   robots: number;
+  robotNames: string[];
   enabled: boolean;
   keyRef: string;
 }
@@ -52,6 +54,9 @@ export function Accounts() {
   });
   const accQuery = useQuery({
     queryKey: keys.accounts, queryFn: api.accounts, refetchInterval: 30_000,
+  });
+  const robotsQuery = useQuery({
+    queryKey: keys.robots, queryFn: () => api.robots(), refetchInterval: 30_000,
   });
   const brokers = useQuery({
     queryKey: ['brokers'], queryFn: api.brokers, enabled: tab === 'connections',
@@ -161,6 +166,7 @@ export function Accounts() {
       equity: real?.equity ?? (acc.mode === 'TEST' ? Number(acc.capital ?? 0) : null),
       status: real?.status ?? (acc.enabled === 0 ? 'отключён' : 'локальный'),
       robots: 0,
+      robotNames: activeRobotsForAccount(robotsQuery.data ?? [], id).map(robotLabel),
       enabled: acc.enabled !== 0,
       keyRef: String(acc.key_ref ?? ''),
     };
@@ -170,6 +176,10 @@ export function Accounts() {
     { accessorKey: 'label', header: 'Счёт', cell: ({ row }) => <b>{row.original.label}</b> },
     { accessorKey: 'id', header: 'ID счёта', cell: ({ row }) =>
       <span className="num text-[11px]">{row.original.id}</span> },
+    { id: 'robotNames', header: 'Работают роботы', enableSorting: false, cell: ({ row }) =>
+      <span className="text-[11px]" title={row.original.robotNames.join(', ')}>
+        {formatLinks(row.original.robotNames)}
+      </span> },
     { accessorKey: 'mode', header: 'Режим', cell: ({ row }) => <Badge live={row.original.mode === 'live'} /> },
     { accessorKey: 'enabled', header: 'Работа', cell: ({ row }) => (
       <button className={row.original.enabled ? 'btn' : 'btn-danger'} onClick={() =>
