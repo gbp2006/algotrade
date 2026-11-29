@@ -60,8 +60,12 @@ for (let i = 0; i < 7; i += 1) {
     }, label);
     await new Promise((r) => setTimeout(r, 250));
   }
+  // Заголовки таблиц выводятся через CSS в верхнем регистре — сравниваем без регистра.
+  const seenLower = seen.toLowerCase();
   for (const marker of REQUIRED[i] ?? []) {
-    if (!seen.includes(marker)) problems.push(`раздел ${i}: нет «${marker}»`);
+    if (!seenLower.includes(marker.toLowerCase())) {
+      problems.push(`раздел ${i}: нет «${marker}»`);
+    }
   }
   // Управление фондом перенесено из строки робота в «Портфель и обзор».
   if (i === 0 && !seen.includes('Ребалансировать сейчас')) {
