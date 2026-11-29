@@ -87,6 +87,8 @@ export function DataTable<T>({ data, columns, empty = 'Данных пока н�
   const [query, setQuery] = useState('');
   const [filterOpen, setFilterOpen] = useState(false);
   const [columnsOpen, setColumnsOpen] = useState(false);
+  const [pickerField, setPickerField] = useState<string | null>(null);
+  const [pickerQuery, setPickerQuery] = useState('');
   const filterRef = useRef<HTMLDivElement>(null);
   const columnsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -100,13 +102,17 @@ export function DataTable<T>({ data, columns, empty = 'Данных пока н�
     if (!filterOpen && !columnsOpen) return;
     const onDown = (event: MouseEvent) => {
       const target = event.target as Node;
-      if (filterOpen && filterRef.current && !filterRef.current.contains(target)) setFilterOpen(false);
+      if (filterOpen && filterRef.current && !filterRef.current.contains(target)) {
+        setFilterOpen(false);
+        setPickerField(null);
+      }
       if (columnsOpen && columnsRef.current && !columnsRef.current.contains(target)) setColumnsOpen(false);
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       setFilterOpen(false);
       setColumnsOpen(false);
+      setPickerField(null);
     };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
@@ -114,7 +120,7 @@ export function DataTable<T>({ data, columns, empty = 'Данных пока н�
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [filterOpen, columnsOpen]);
+  }, [filterOpen, columnsOpen, pickerField]);
 
   // Ссылка на отфильтрованный массив обязана быть стабильной между
   // перерисовками: react-table на новую ссылку `data` ставит в очередь
@@ -194,37 +200,67 @@ export function DataTable<T>({ data, columns, empty = 'Данных пока н�
               <button type="button" className="btn" onClick={() => {
                 setFilterOpen(!filterOpen);
                 setColumnsOpen(false);
+                setPickerField(null);
+                setPickerQuery('');
               }}>Фильтр {filterOpen ? '▴' : '▾'}</button>
               {filterOpen && (
-                <div className="absolute left-0 z-30 mt-1 max-h-[70vh] w-72 overflow-y-auto rounded-lg border border-line bg-surface p-3 shadow-xl">
+                <div className="absolute left-0 z-30 mt-1 w-72 rounded-lg border border-line bg-surface p-3 shadow-xl">
                   <div className="panel-title mb-2">Быстрый фильтр</div>
-                  <div className="grid gap-2">
-                    {filterColumns.map(({ column, field }) => (
-                      <div key={field} className="text-[11px] text-muted">
-                        <div>{columnLabel(column)}</div>
-                        <div className="mt-1 flex flex-wrap gap-1">
-                          <button type="button"
-                            className="rounded border border-line px-2 py-0.5 text-[11px]"
-                            onClick={() => setFilter(field, '')}>Все</button>
-                          {columnValues(data, field).map((value) => (
-                            <button key={value} type="button"
-                              className={`rounded border px-2 py-0.5 text-[11px] ${
-                                currentFilter(field) === value
-                                  ? 'border-accent bg-accent text-white'
-                                  : 'border-line hover:bg-elevated'}`}
-                              onClick={() => setFilter(field, value)}>
-                              {formatFilterValue(value, field)}
+                  <div className="grid gap-1">
+                    {filterColumns.map(({ column, field }) => {
+                      const active = String(currentFilter(field));
+                      const query = pickerQuery.trim().toLowerCase();
+                      const values = columnValues(data, field)
+                        .filter((value) => formatFilterValue(value, field).toLowerCase().includes(query));
+                      return (
+                        <div key={field} className="flex items-center justify-between gap-2 text-[11px]">
+                          <span className="text-muted">{columnLabel(column)}</span>
+                          <div className="relative">
+                            <button type="button" className="btn px-2 py-0.5 text-[11px]"
+                              onClick={() => {
+                                setPickerField(pickerField === field ? null : field);
+                                setPickerQuery('');
+                              }}>
+                              {active ? formatFilterValue(active, field) : 'Все'} ▾
                             </button>
-                          ))}
+                            {pickerField === field && (
+                              <div className="absolute right-0 z-40 mt-1 w-48 rounded-lg border border-line bg-surface p-2 shadow-xl">
+                                <input className="input w-full" placeholder="Найти значение"
+                                  value={pickerQuery} onChange={(e) => setPickerQuery(e.target.value)}
+                                  autoFocus />
+                                <div className="mt-1 max-h-40 overflow-y-auto">
+                                  <button type="button"
+                                    className="block w-full rounded px-2 py-1 text-left text-[11px] hover:bg-elevated"
+                                    onClick={() => { setFilter(field, ''); setPickerField(null); }}>
+                                    Все
+                                  </button>
+                                  {values.map((value) => (
+                                    <button key={value} type="button"
+                                      className={`block w-full rounded px-2 py-1 text-left text-[11px] ${
+                                        active === value ? 'bg-accent text-white' : 'hover:bg-elevated'}`}
+                                      onClick={() => { setFilter(field, value); setPickerField(null); }}>
+                                      {formatFilterValue(value, field)}
+                                    </button>
+                                  ))}
+                                  {!values.length && (
+                                    <div className="px-2 py-1 text-[11px] text-muted">Нет значений</div>
+                                  )}
+                                </div>
+                              </div>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                     {!filterColumns.length && (
                       <span className="text-[11px] text-muted">Фильтруемых колонок нет</span>
                     )}
                   </div>
                   <div className="mt-3 flex gap-2">
-                    <button type="button" className="btn" onClick={resetFilters}>Сбросить</button>
+                    <button type="button" className="btn" onClick={() => {
+                      resetFilters();
+                      setPickerField(null);
+                    }}>Сбросить</button>
                     <button type="button" className="btn" onClick={() => setFilterOpen(false)}>Закрыть</button>
                   </div>
                 </div>
