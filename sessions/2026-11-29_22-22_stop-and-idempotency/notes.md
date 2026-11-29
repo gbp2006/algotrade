@@ -40,8 +40,19 @@
   Исправлено. Итог: `./run.sh test` exit 0.
 
 ### 22:33 — Конец: STOP и гонка дублей
-Обе дыры закрыты и покрыты тестами; изменения готовы к коммиту и выкладке.
-Импорт/экспорт идей в Библиотеку остаётся отдельной незавершённой темой.
-Статус: **решено**. Файлы: `algo/trade_journal.py`, `algo/broker/execution.py`,
-`algo/scheduler.py`, `scripts/34_live_execute.py`, `scripts/35_rollover_live.py`,
-`scripts/40_watchdog.py`, тесты, `docs/decisions.md`, `docs/MODULES.md`.
+Обе дыры закрыты и покрыты тестами. Коммит `5dffea1` (исполнение) и `791bf1b`
+(индекс сессий) запушены; `deploy_wsl.sh --apply --restart` — 212 файлов, md5 OK,
+web и scheduler active; `./run.sh check-ui` — `problems: []`, `/api/health` OK
+(`problems=[]`, `warnings=[]`, `stop=false`). Реальные заявки не отправлялись.
+Открытые риски исполнения, не закрытые в этой сессии: нет автоматической отмены
+уже отправленных заявок при аварии (`cancel_order()` в адаптере не вызывается),
+нет проверки свежести котировки для режима `signal`, нет суммарного лимита
+экспозиции на счёт, сверка с брокером только в начале прогона. Каждая правка —
+отдельным ADR; продолжить завтра по решению пользователя.
+
+Импорт/экспорт идей в Библиотеку завершён отдельной сессией
+`2026-11-29_22-19_library-ideas-transfer` (коммит `46e5677`, выложен вместе
+с этой правкой). Статус: **решено**. Файлы: `algo/trade_journal.py`,
+`algo/broker/execution.py`, `algo/scheduler.py`, `scripts/34_live_execute.py`,
+`scripts/35_rollover_live.py`, `scripts/40_watchdog.py`, тесты,
+`docs/decisions.md`, `docs/MODULES.md`.
