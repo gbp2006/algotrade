@@ -85,8 +85,10 @@ export function DataTable<T>({ data, columns, empty = 'Данных пока н�
     () => load('filters', [] as ColumnFiltersState));
   const [dragging, setDragging] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
+  const [filterOpen, setFilterOpen] = useState(false);
+  const [columnsOpen, setColumnsOpen] = useState(false);
+  const filterRef = useRef<HTMLDivElement>(null);
+  const columnsRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!storageKey) return;
     localStorage.setItem(`dt:${storageKey}:sort`, JSON.stringify(sorting));
@@ -95,18 +97,24 @@ export function DataTable<T>({ data, columns, empty = 'Данных пока н�
     localStorage.setItem(`dt:${storageKey}:filters`, JSON.stringify(columnFilters));
   }, [sorting, visibility, columnOrder, columnFilters, storageKey]);
   useEffect(() => {
-    if (!menuOpen) return;
+    if (!filterOpen && !columnsOpen) return;
     const onDown = (event: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(event.target as Node)) setMenuOpen(false);
+      const target = event.target as Node;
+      if (filterOpen && filterRef.current && !filterRef.current.contains(target)) setFilterOpen(false);
+      if (columnsOpen && columnsRef.current && !columnsRef.current.contains(target)) setColumnsOpen(false);
     };
-    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setMenuOpen(false); };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      setFilterOpen(false);
+      setColumnsOpen(false);
+    };
     document.addEventListener('mousedown', onDown);
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [menuOpen]);
+  }, [filterOpen, columnsOpen]);
 
   // Ссылка на отфильтрованный массив обязана быть стабильной между
   // перерисовками: react-table на новую ссылку `data` ставит в очередь
@@ -181,56 +189,72 @@ export function DataTable<T>({ data, columns, empty = 'Данных пока н�
           Строк: {shown}{shown !== data.length ? ` из ${data.length}` : ''}
         </span>
         {columnToggle && (
-          <div className="relative" ref={menuRef}>
-            <button type="button" className="btn" onClick={() => setMenuOpen(!menuOpen)}>
-              Фильтр и колонки {menuOpen ? '▴' : '▾'}
-            </button>
-            {menuOpen && (
-              <div className="absolute right-0 z-30 mt-1 max-h-[70vh] w-72 overflow-y-auto rounded-lg border border-line bg-surface p-3 shadow-xl">
-                <div className="panel-title mb-2">Быстрый фильтр по колонкам</div>
-                <div className="grid gap-2">
-                  {filterColumns.map(({ column, field }) => (
-                    <div key={field} className="text-[11px] text-muted">
-                      <div>{columnLabel(column)}</div>
-                      <div className="mt-1 flex flex-wrap gap-1">
-                        <button type="button"
-                          className="rounded border border-line px-2 py-0.5 text-[11px]"
-                          onClick={() => setFilter(field, '')}>Все</button>
-                        {columnValues(data, field).map((value) => (
-                          <button key={value} type="button"
-                            className={`rounded border px-2 py-0.5 text-[11px] ${
-                              currentFilter(field) === value
-                                ? 'border-accent bg-accent text-white'
-                                : 'border-line hover:bg-elevated'}`}
-                            onClick={() => setFilter(field, value)}>
-                            {formatFilterValue(value, field)}
-                          </button>
-                        ))}
+          <>
+            <div className="relative" ref={filterRef}>
+              <button type="button" className="btn" onClick={() => {
+                setFilterOpen(!filterOpen);
+                setColumnsOpen(false);
+              }}>Фильтр {filterOpen ? '▴' : '▾'}</button>
+              {filterOpen && (
+                <div className="absolute left-0 z-30 mt-1 max-h-[70vh] w-72 overflow-y-auto rounded-lg border border-line bg-surface p-3 shadow-xl">
+                  <div className="panel-title mb-2">Быстрый фильтр</div>
+                  <div className="grid gap-2">
+                    {filterColumns.map(({ column, field }) => (
+                      <div key={field} className="text-[11px] text-muted">
+                        <div>{columnLabel(column)}</div>
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          <button type="button"
+                            className="rounded border border-line px-2 py-0.5 text-[11px]"
+                            onClick={() => setFilter(field, '')}>Все</button>
+                          {columnValues(data, field).map((value) => (
+                            <button key={value} type="button"
+                              className={`rounded border px-2 py-0.5 text-[11px] ${
+                                currentFilter(field) === value
+                                  ? 'border-accent bg-accent text-white'
+                                  : 'border-line hover:bg-elevated'}`}
+                              onClick={() => setFilter(field, value)}>
+                              {formatFilterValue(value, field)}
+                            </button>
+                          ))}
+                        </div>
                       </div>
-                    </div>
-                  ))}
-                  {!filterColumns.length && (
-                    <span className="text-[11px] text-muted">Фильтруемых колонок нет</span>
-                  )}
+                    ))}
+                    {!filterColumns.length && (
+                      <span className="text-[11px] text-muted">Фильтруемых колонок нет</span>
+                    )}
+                  </div>
+                  <div className="mt-3 flex gap-2">
+                    <button type="button" className="btn" onClick={resetFilters}>Сбросить</button>
+                    <button type="button" className="btn" onClick={() => setFilterOpen(false)}>Закрыть</button>
+                  </div>
                 </div>
-                <div className="panel-title mb-2 mt-3">Видимость колонок</div>
-                <div className="grid gap-1">
-                  {table.getAllLeafColumns().filter((c) => c.getCanHide()).map((c) => (
-                    <label key={c.id} className="flex items-center gap-2 text-[11px]">
-                      <input type="checkbox" checked={c.getIsVisible()}
-                        onChange={c.getToggleVisibilityHandler()} />
-                      {columnLabel(c.columnDef)}
-                    </label>
-                  ))}
+              )}
+            </div>
+            <div className="relative" ref={columnsRef}>
+              <button type="button" className="btn" onClick={() => {
+                setColumnsOpen(!columnsOpen);
+                setFilterOpen(false);
+              }}>Колонки {columnsOpen ? '▴' : '▾'}</button>
+              {columnsOpen && (
+                <div className="absolute left-0 z-30 mt-1 max-h-[70vh] w-56 overflow-y-auto rounded-lg border border-line bg-surface p-3 shadow-xl">
+                  <div className="panel-title mb-2">Видимость колонок</div>
+                  <div className="grid gap-1">
+                    {table.getAllLeafColumns().filter((c) => c.getCanHide()).map((c) => (
+                      <label key={c.id} className="flex items-center gap-2 text-[11px]">
+                        <input type="checkbox" checked={c.getIsVisible()}
+                          onChange={c.getToggleVisibilityHandler()} />
+                        {columnLabel(c.columnDef)}
+                      </label>
+                    ))}
+                  </div>
+                  <div className="mt-2 text-[10px] text-muted">Порядок — перетаскиванием заголовков.</div>
+                  <div className="mt-3">
+                    <button type="button" className="btn" onClick={() => setColumnsOpen(false)}>Закрыть</button>
+                  </div>
                 </div>
-                <div className="mt-2 text-[10px] text-muted">Порядок — перетаскиванием заголовков.</div>
-                <div className="mt-3 flex gap-2">
-                  <button type="button" className="btn" onClick={resetFilters}>Сбросить фильтры</button>
-                  <button type="button" className="btn" onClick={() => setMenuOpen(false)}>Закрыть</button>
-                </div>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
+          </>
         )}
       </div>
       {searchable && !shown && <div className="empty">Ничего не найдено</div>}
