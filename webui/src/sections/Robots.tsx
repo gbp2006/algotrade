@@ -4,10 +4,11 @@ import { useEffect, useState } from 'react';
 import { api, keys } from '../lib/api';
 import { money, time } from '../lib/format';
 import { robotEquity } from '../lib/robotEquity';
+import { renamePayload, validateRename } from '../lib/renameForm';
 import type { Robot, RuntimeState } from '../lib/types';
 import { useUi } from '../store/ui';
 import {
-  Badge, Card, DataTable, ErrorBox, Loading,
+  Badge, Card, DataTable, ErrorBox, FormDialog, Loading,
   TabPanel, Tabs,
 } from '../components/ui';
 
@@ -30,6 +31,10 @@ export function Robots() {
   const [notice, setNotice] = useState('');
   const [historyId, setHistoryId] = useState('');
   const [job, setJob] = useState({ id: '', command: '', times: '', note: '' });
+  const [renameId, setRenameId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState({
+    newId: '', note: '', version: 1, description: '',
+  });
 
   // Удалённые вкладки не должны оставаться в сохранённом состоянии UI.
   useEffect(() => {
@@ -107,6 +112,17 @@ export function Robots() {
       api.updateInstance(id, { account }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: keys.robots }),
   });
+  const rename = useMutation({
+    mutationFn: ({ id, payload }: { id: string; payload: Record<string, unknown> }) =>
+      api.renameInstance(id, payload),
+    onSuccess: (data) => {
+      setNotice(`Робот переименован: ${data.id}`);
+      setHistoryId(data.id);
+      setRenameId(null);
+      refreshAll();
+    },
+    onError: (error) => setNotice(`Ошибка переименования: ${error.message}`),
+  });
 
   if (robots.isLoading) return <Loading />;
   if (robots.error) return <ErrorBox error={robots.error} />;
@@ -170,6 +186,13 @@ export function Robots() {
               trade.mutate({ id: robot.id, start: false });
           }}>Стоп · остановить</button>
         )}
+        <button className="btn" onClick={() => {
+          void api.robot(robot.id).then((fresh) => {
+            setRenameId(robot.id);
+            setRenameDraft({ newId: fresh.id, note: fresh.note || '',
+              version: fresh.version ?? 1, description: fresh.description || '' });
+          });
+        }}>Переименовать</button>
         <button className="btn" onClick={() => act('archive')}>В архив</button>
         {robot.mode === 'live' && robot.status === 'active' && <button className="btn"
           onClick={() => { if (window.confirm(`Закрыть позиции робота ${robot.id}? Заявка уйдёт брокеру.`)) act('close'); }}>
@@ -296,6 +319,26 @@ export function Robots() {
           </Card>
         </TabPanel>
       </Tabs>
+      {renameId && (() => {
+        const draft = { oldId: renameId, ...renameDraft };
+        const error = validateRename(draft);
+        return <FormDialog title="Переименовать робота"
+          message="ID меняется вместе с расписанием, журналом и историей — торговля и статус не прерываются."
+          onCancel={() => setRenameId(null)}
+          onConfirm={() => {
+            if (!error) rename.mutate({ id: renameId, payload: renamePayload(draft) });
+          }}>
+          <label className="text-xs">Новый ID
+            <input className="input mt-1" value={draft.newId}
+              onChange={(e) => setRenameDraft({ ...renameDraft, newId: e.target.value })} />
+          </label>
+          <label className="text-xs">Отображаемое имя
+            <input className="input mt-1" value={draft.note}
+              onChange={(e) => setRenameDraft({ ...renameDraft, note: e.target.value })} />
+          </label>
+          {error && <div className="text-xs text-red-400">{error}</div>}
+        </FormDialog>;
+      })()}
     </div>
   );
 }

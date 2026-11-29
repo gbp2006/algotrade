@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
@@ -465,6 +466,82 @@ class RobotStore:
                     c.execute(f"UPDATE {table} SET account_id=? WHERE account_id=?",
                               (new, old))
         return self.get_account(new)  # type: ignore[return-value]
+
+    def rename_instance(self, old_id: str, new_id: str,
+                        note: str | None = None,
+                        description: str | None = None,
+                        actor: str = "panel") -> dict:
+        """Переименовать робота, перенося все ссылки на его ID.
+
+        Одна транзакция: при ошибке старый ID остаётся рабочим. Статус робота
+        и включённость его заданий не меняются — переименование не останавливает
+        торговлю (в отличие от правки параметров через ``update_instance``).
+        """
+        old, new = str(old_id or "").strip(), str(new_id or "").strip()
+        if not old or not new:
+            raise StoreError("нужны старый и новый ID робота")
+        if old == new:
+            inst = self.get_instance(old)
+            if inst is None:
+                raise StoreError(f"нет робота {old}")
+            return inst
+        if not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,63}", new):
+            raise StoreError("новый ID: латиница, цифры, '-' и '_', до 64 символов")
+        before = self.get_instance(old)
+        if before is None:
+            raise StoreError(f"нет робота {old}")
+        if self.get_instance(new) is not None:
+            raise StoreError(f"робот {new} уже существует")
+        if before["status"] == "archived":
+            raise StoreError("архивного робота переименовывать нельзя")
+        now = _now()
+        version = int(before["version"]) + 1
+        note_value = (before.get("note") or "") if note is None else str(note)
+        description_value = (before.get("description") or "") if description is None else str(description)
+        after = dict(before)
+        after.update(id=new, note=note_value, description=description_value,
+                     version=version, updated_at=now)
+        with self._conn() as c:
+            tables = {r[0] for r in c.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'")}
+            c.execute(
+                "UPDATE instances SET id=?, note=?, description=?, version=?, "
+                "updated_at=? WHERE id=?",
+                (new, note_value, description_value, version, now, old))
+            for table in ("param_versions", "instance_events", "runtime_state",
+                          "robot_decisions", "cash_flow_lot_impacts",
+                          "equity_snapshots"):
+                if table in tables:
+                    c.execute(f"UPDATE {table} SET instance_id=? WHERE instance_id=?",
+                              (new, old))
+            c.execute("UPDATE robot_templates SET source_instance_id=? "
+                      "WHERE source_instance_id=?", (new, old))
+            jobs = c.execute(
+                "SELECT * FROM scheduler_jobs WHERE owner=? OR id LIKE ?",
+                (old, f"inst:{old}:%")).fetchall()
+            for job in jobs:
+                jid = str(job["id"])
+                new_jid = (jid.replace(f"inst:{old}", f"inst:{new}", 1)
+                           if jid.startswith(f"inst:{old}") else jid)
+                payload = {key: job[key] for key in job.keys()}
+                payload.update(id=new_jid, owner=new)
+                for field in ("command", "note", "catchup_template"):
+                    payload[field] = str(payload.get(field) or "").replace(old, new)
+                cols = ",".join(payload)
+                c.execute("DELETE FROM scheduler_jobs WHERE id=?", (jid,))
+                c.execute(
+                    f"INSERT INTO scheduler_jobs ({cols}) "
+                    f"VALUES ({','.join('?' for _ in payload)})", tuple(payload.values()))
+                c.execute("DELETE FROM scheduler_runs WHERE job_id=?", (new_jid,))
+                c.execute("UPDATE scheduler_runs SET job_id=? WHERE job_id=?",
+                          (new_jid, jid))
+            c.execute(
+                "INSERT INTO param_versions(instance_id,version,params_json,reason,actor,created_at)"
+                " VALUES (?,?,?,?,?,?)",
+                (new, version, _dumps(before["params"]), "переименование", actor, now))
+            self._event(c, new, "rename", before, after,
+                        f"переименование {old} → {new}", actor, now)
+        return self.get_instance(new)  # type: ignore[return-value]
 
     def delete_account(self, acc_id: str) -> bool:
         """Безопасное удаление: счёт не должен быть привязан к роботам."""

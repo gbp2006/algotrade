@@ -30,6 +30,7 @@ from algo.broker import position_ops as pos, registry
 from algo.broker.finam import FinamBroker
 from algo.broker.secrets import resolve_secret
 from algo.instance_configs import migrate_runtime_from_paper
+from algo.instance_rename import rename_history
 from algo.robot_store import ConflictError, RobotStore, StoreError
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -168,8 +169,29 @@ def update_view(store: RobotStore, iid: str, payload: dict) -> dict:
     except (KeyError, TypeError, ValueError) as exc:
         raise HTTPException(400, "нужна версия инстанса (version)") from exc
     reason = str(data.pop("reason", ""))
+    new_raw = str(data.pop("new_id", "") or "").strip()
     if "key_ref" in data:
         data["key_ref"] = _robot_key(data, iid)
+    if new_raw and new_raw != iid:
+        old = store.get_instance(iid)
+        if old is None:
+            raise HTTPException(404, f"нет инстанса {iid}")
+        try:
+            result = store.rename_instance(
+                iid, new_raw, note=data.get("note"),
+                description=data.get("description"), actor="panel")
+        except (StoreError, ValueError) as exc:
+            _fail(exc)
+        try:
+            _rename_key(f"robot:{iid}", f"robot:{new_raw}")
+            rename_history(iid, new_raw, paper=result["mode"] == "paper")
+        except Exception as exc:
+            # БД уже переименована — возвращаем её, чтобы не оставить «половинку».
+            store.rename_instance(new_raw, iid, note=old.get("note"),
+                                  description=old.get("description"))
+            raise HTTPException(500, f"не удалось перенести историю робота: {exc}")
+        invalidate_analytics()
+        return result
     try:
         return store.update_instance(iid, data, version, reason=reason)
     except (StoreError, ValueError) as exc:

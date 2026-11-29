@@ -53,6 +53,8 @@ export const api = {
       `/api/instances/${encodeURIComponent(id)}/trade`, { start }),
   updateInstance: (id: string, payload: Record<string, unknown>) =>
     patchRequest<Robot>(`/api/instances/${encodeURIComponent(id)}`, payload),
+  renameInstance: (id: string, payload: Record<string, unknown>) =>
+    patchRequest<Robot>(`/api/instances/${encodeURIComponent(id)}`, payload),
   instanceHistory: (id: string) =>
     get<InstanceEvent[]>(`/api/instances/${encodeURIComponent(id)}/history`),
   instanceDecisions: (id: string) => get<{ items: Record<string, unknown>[] }>(
