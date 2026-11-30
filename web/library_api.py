@@ -176,7 +176,7 @@ def deploy_template(tid: str, payload: dict,
     template = store.get_template(tid)
     if template is None:
         raise HTTPException(404, f"нет шаблона {tid}")
-    ids = [str(x) for x in (payload or {}).get("accounts") or []]
+    ids = dict.fromkeys(str(x) for x in (payload or {}).get("accounts") or [])
     if not ids:
         raise HTTPException(400, "выберите хотя бы один счёт")
     accounts, errors = [], []
@@ -190,13 +190,22 @@ def deploy_template(tid: str, payload: dict,
             continue
         accounts.append(acc)
     created: list[dict[str, Any]] = []
-    for data in rt.deploy_data(template, accounts, store):
+    for account in accounts:
+        data, = rt.deploy_data(template, [account], store)
         mode = data.pop("_account_mode")
         try:
+            schedule = rt.schedule_for_instance(template, {
+                **data, "params": lib.validate_params(data["spec_id"], data.get("params")),
+            })
+            if mode == "LIVE":
+                schedule["enabled"] = False
             inst = ia.create_view(store, data)
-            schedule = rt.schedule_for_instance(template, inst)
             robot_schedule.save_schedule(store, inst, schedule)
             created.append({**inst, "account_mode": mode})
+        except HTTPException as exc:
+            if exc.status_code not in (400, 409):
+                raise
+            errors.append(f"{data['id']}: {exc.detail}")
         except (StoreError, ValueError) as exc:
             errors.append(f"{data.get('id')}: {exc}")
     ia.invalidate_analytics()

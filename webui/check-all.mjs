@@ -449,8 +449,20 @@ if (await clickButton(dialogs, 'Развернуть')) {
   await new Promise((r) => setTimeout(r, 500));
   const deployDialog = await dialogs.$('[role="dialog"]');
   if (!deployDialog) problems.push('библиотека: диалог развёртывания не открылся');
-  else if (!await clickButton(dialogs, 'Отмена', deployDialog)) {
-    problems.push('библиотека: нет «Отмена» в диалоге развёртывания');
+  else {
+    const disabled = await deployDialog.evaluate((el) =>
+      [...el.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Развернуть')?.disabled);
+    if (disabled !== true) problems.push('библиотека: развёртывание доступно без выбранного счёта');
+    const eligible = await deployDialog.$('input[type="checkbox"]:not(:disabled)');
+    if (eligible) {
+      await eligible.click();
+      const enabled = await deployDialog.evaluate((el) =>
+        [...el.querySelectorAll('button')].some((b) => b.textContent.trim() === 'Развернуть' && !b.disabled));
+      if (!enabled) problems.push('библиотека: выбор счёта не разрешил развёртывание');
+    }
+    if (!await clickButton(dialogs, 'Отмена', deployDialog)) {
+      problems.push('библиотека: нет «Отмена» в диалоге развёртывания');
+    }
   }
 }
 // Импорт идей: загружаем валидный файл, смотрим предпросмотр и отменяем —

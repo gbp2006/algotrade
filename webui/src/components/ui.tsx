@@ -369,9 +369,10 @@ export function ConfirmDialog({ open, title, message, onConfirm, onCancel }: {
   );
 }
 
-export function FormDialog({ title, message, onConfirm, onCancel, children }: {
+export function FormDialog({ title, message, onConfirm, onCancel, children,
+  confirmLabel = 'Сохранить', confirmDisabled = false }: {
   title: string; message?: string; onConfirm: () => void; onCancel: () => void;
-  children: ReactNode;
+  children: ReactNode; confirmLabel?: string; confirmDisabled?: boolean;
 }) {
   return (
     <DialogPrimitive.Root open onOpenChange={(next) => { if (!next) onCancel(); }}>
@@ -383,7 +384,8 @@ export function FormDialog({ title, message, onConfirm, onCancel, children }: {
           <div className="mt-4 grid gap-3">{children}</div>
           <div className="mt-5 flex justify-end gap-2">
             <button type="button" className="btn" onClick={onCancel}>Отмена</button>
-            <button type="button" className="btn-primary" onClick={onConfirm}>Сохранить</button>
+            <button type="button" className="btn-primary" disabled={confirmDisabled}
+              onClick={onConfirm}>{confirmLabel}</button>
           </div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>

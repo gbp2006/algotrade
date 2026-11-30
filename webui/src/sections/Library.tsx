@@ -273,11 +273,6 @@ export function Library() {
                 <input className="input mt-1" value={draft.weekdays}
                   onChange={(e) => setDraft({ ...draft, weekdays: e.target.value })} />
               </label>
-              <label className="mt-1 flex items-center gap-2 text-xs">
-                <input type="checkbox" checked={draft.schedule_enabled}
-                  onChange={(e) => setDraft({ ...draft, schedule_enabled: e.target.checked })} />
-                Включить расписание при развёртывании
-              </label>
             </div>
             <div className="mt-4 flex gap-2">
               <button className="btn-primary" disabled={saveTemplate.isPending || !draft.name}
@@ -323,16 +318,20 @@ export function Library() {
       </Tabs>
 
       {deployId && <FormDialog title="Развернуть шаблон на счета"
-        message="Роботы создаются на паузе — заявки уйдут только после отдельного «Старт»."
+        message="Боевые роботы создаются на паузе. Расписание включается кнопкой «Старт»."
+        confirmLabel={deploy.isPending ? 'Развёртывание…' : 'Развернуть'}
+        confirmDisabled={deploy.isPending || accountIds.length === 0}
         onCancel={() => setDeployId(null)}
         onConfirm={() => deploy.mutate({ id: deployId, ids: accountIds })}>
+        {accounts.isError && <ErrorBox error={accounts.error} />}
         {(accounts.data ?? []).map((acc) => {
           const id = String(acc.id);
+          const disabled = acc.enabled === false || acc.enabled === 0;
           return <label className="flex items-center gap-2 text-xs" key={id}>
-            <input type="checkbox" checked={accountIds.includes(id)}
+            <input type="checkbox" checked={accountIds.includes(id)} disabled={disabled || deploy.isPending}
               onChange={(e) => setAccountIds((old) => e.target.checked
                 ? [...old, id] : old.filter((x) => x !== id))} />
-            {String(acc.label ?? id)} · {String(acc.mode ?? 'LIVE').toUpperCase()}
+            {String(acc.label ?? id)} · {String(acc.mode ?? 'LIVE').toUpperCase()}{disabled && ' · отключён'}
           </label>;
         })}
         {accountIds.length === 0 && <span className="text-xs text-warn">Выберите хотя бы один счёт</span>}

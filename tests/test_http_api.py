@@ -180,6 +180,32 @@ class TestHTTPApi(unittest.TestCase):
                 self.assertEqual(status, 201, data)
                 self.assertEqual(data["name"], "Мастер")
 
+    def test_live_template_deploy_deduplicates_accounts_and_keeps_schedule_off(self):
+        with tempfile.TemporaryDirectory() as d:
+            store = RobotStore(Path(d) / "robots.db")
+            store.init_db()
+            for iid in ("live-one", "live-two"):
+                store.create_account({"id": iid, "label": "Общий"})
+            store.create_account({"id": "disabled", "enabled": False})
+            with mock.patch.object(api, "_default_store", store):
+                status, template = request(web_app.app, "POST", "/api/library/templates", {
+                    "spec_id": "prostushka", "name": "Мастер", "instrument": "CNY",
+                    "schedule": {"enabled": True, "times": ["13:50"]},
+                })
+                self.assertEqual(status, 201, template)
+                status, result = request(
+                    web_app.app, "POST", f"/api/library/templates/{template['id']}/deploy",
+                    {"accounts": ["live-one", "live-one", "disabled", "live-two"]},
+                )
+                self.assertEqual(status, 200, result)
+                self.assertEqual([r["account"] for r in result["created"]], ["live-one", "live-two"])
+                self.assertEqual(len(result["errors"]), 1)
+                for instance in result["created"]:
+                    self.assertEqual(instance["status"], "paused")
+                    job, = store.list_jobs(owner=instance["id"])
+                    self.assertFalse(job["enabled"])
+                    self.assertEqual(job["times"], ["13:50"])
+
     def test_page_routes_serve_react(self):
         # Прямые ссылки всех разделов: панель сама меняет URL на /portfolio,
         # /charts и т.д. — обновление страницы не должно давать 404.
