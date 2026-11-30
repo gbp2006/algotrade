@@ -8,6 +8,7 @@ import { api, keys } from '../lib/api';
 import { visibleRobots } from '../lib/robotVisibility';
 import { money } from '../lib/format';
 import { tradeStrip } from '../lib/infoPanels';
+import { executionBarTime } from '../lib/chartTime';
 import { useUi } from '../store/ui';
 import { Badge, Card, ErrorBox, Kpi, Loading, TabPanel, Tabs } from '../components/ui';
 import { MarketInstruments, marketInstrumentsKey } from './MarketInstruments';
@@ -122,6 +123,7 @@ export function Charts() {
   const markers = useMemo<SeriesMarker<UTCTimestamp>[]>(() => {
     if (!candles.data) return [];
     const result: SeriesMarker<UTCTimestamp>[] = [];
+    const available = new Set(candles.data.map(([label]) => barTime(label)));
     // Метки свечей — "ДД.ММ ЧЧ:ММ", а заявки/потоки приходят ISO "ГГГГ-ММ-ДД".
     const firstBarTime = (raw: string): UTCTimestamp | null => {
       const parts = String(raw).slice(0, 10).split('-');
@@ -140,19 +142,23 @@ export function Charts() {
     };
     if (layers.trades) {
       for (const row of symbol ? (fills.data ?? []).filter((fill) => fill.symbol === symbol) : journalRows) {
-        const time = firstBarTime(String(row.ts ?? ''));
+        const time = symbol ? executionBarTime(String(row.ts ?? ''), tf, available)
+          : firstBarTime(String(row.ts ?? ''));
         if (time === null) continue;
+        const price = symbol && typeof row.real_price === 'number' && row.real_price > 0
+          ? ` · ${row.real_price}` : '';
         result.push({
           time, position: 'belowBar', shape: 'circle',
           color: String(row.side ?? '') === 'buy' ? '#35d399' : '#ff6373',
-          text: `${String(row.side ?? '')} ${String(row.qty ?? '')}`,
+          text: `${String(row.side ?? '')} ${String(row.qty ?? '')}${price}`,
         });
       }
     }
     if (layers.orders) {
       for (const order of orderRows) {
         if (symbol && String(order.symbol ?? '') !== symbol) continue;
-        const time = firstBarTime(String(order.ts ?? ''));
+        const time = symbol ? executionBarTime(String(order.ts ?? ''), tf, available)
+          : firstBarTime(String(order.ts ?? ''));
         if (time !== null) result.push({
           time, position: 'belowBar', shape: 'circle',
           color: '#8b7cf6', text: String(order.status ?? 'заявка'),
@@ -169,7 +175,7 @@ export function Charts() {
       }
     }
     return result.sort((left, right) => left.time - right.time);
-  }, [candles.data, journal.data, fills.data, robot?.id, flows.data, orderRows, layers, symbol]);
+  }, [candles.data, journal.data, fills.data, robot?.id, flows.data, orderRows, layers, symbol, tf]);
 
   const exposure = useMemo(() => {
     const groups = new Map<string, { count: number; lots: number; names: string[] }>();
@@ -257,8 +263,9 @@ export function Charts() {
           <Tabs tabs={tabs} value={tab} onChange={setTab}>
             <TabPanel value="market-instruments"><MarketInstruments /></TabPanel>
             <TabPanel value="candles">
-              {candles.data ? <Candles bars={candles.data} markers={markers} />
-                : <div className="empty">Нет свечей</div>}
+              {symbol && layers.trades && fills.error && <ErrorBox error={fills.error} />}
+              {candles.data?.length ? <Candles bars={candles.data} markers={markers} />
+                : !candles.isLoading && <div className="empty">Нет свечей за выбранный период</div>}
             </TabPanel>
             <TabPanel value="orders">
               <Card title="Сделки роботов (журнал заявок)">

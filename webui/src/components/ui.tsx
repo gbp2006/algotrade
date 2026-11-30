@@ -378,7 +378,7 @@ export function FormDialog({ title, message, onConfirm, onCancel, children,
     <DialogPrimitive.Root open onOpenChange={(next) => { if (!next) onCancel(); }}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/60" />
-        <DialogPrimitive.Content className="fixed left-1/2 top-1/2 z-50 w-[min(440px,92vw)] -translate-x-1/2 -translate-y-1/2 rounded-card border border-line bg-surface p-6 shadow-2xl">
+        <DialogPrimitive.Content className="fixed left-1/2 top-1/2 z-50 max-h-[90dvh] w-[min(440px,92vw)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-card border border-line bg-surface p-6 shadow-2xl">
           <DialogPrimitive.Title className="text-base font-semibold">{title}</DialogPrimitive.Title>
           {message && <DialogPrimitive.Description className="mt-1 text-xs text-muted">{message}</DialogPrimitive.Description>}
           <div className="mt-4 grid gap-3">{children}</div>
