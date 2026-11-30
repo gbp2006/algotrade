@@ -54,8 +54,8 @@ export const api = {
       })}`,
     ).then((data) => data.candles),
   analytics: () => get<Analytics>('/api/portfolio/analytics'),
-  equity: (accountId = '') => get<EquityResponse>(
-    `/api/portfolio/equity?limit=1000${accountId ? `&account_id=${encodeURIComponent(accountId)}` : ''}`),
+  equity: (accountId = '', since = '') => get<EquityResponse>(
+    `/api/portfolio/equity?limit=1000${accountId ? `&account_id=${encodeURIComponent(accountId)}` : ''}${since ? `&since=${encodeURIComponent(since)}` : ''}`),
   flows: (accountId = '') => get<{ items: CashFlowRow[] }>(
     `/api/cash-flows?limit=200${accountId ? `&account_id=${encodeURIComponent(accountId)}` : ''}`),
   sync: (payload: Record<string, unknown> = {}) => post<{ items: unknown[]; needs_report: string[] }>('/api/cash-flows/sync', payload),
@@ -189,6 +189,8 @@ export const api = {
     post<Record<string, unknown>>('/api/scheduler/jobs', payload),
   schedulerDeleteJob: (id: string) =>
     del<{ deleted: boolean }>(`/api/scheduler/jobs/${encodeURIComponent(id)}`),
+  latestJobRun: (id: string) => get<Record<string, unknown>[]>(
+    `/api/scheduler/runs?limit=1&job_id=${encodeURIComponent(id)}`),
   schedulerRuns: () => get<Record<string, unknown>[]>('/api/scheduler/runs'),
   schedules: () => get<Record<string, {
     enabled: boolean; times: string[]; weekdays: number[];

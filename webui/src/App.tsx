@@ -5,6 +5,7 @@ import { hydrate, offline, offlineRead } from './lib/offline';
 import { money } from './lib/format';
 import type { Section } from './lib/types';
 import { useUi } from './store/ui';
+import { EntityDetails } from './components/EntityDetails';
 import { ConfirmDialog } from './components/ui';
 import { Portfolio } from './sections/Portfolio';
 import { Charts } from './sections/Charts';
@@ -97,7 +98,10 @@ export function App() {
             <button
               key={item.id}
               type="button"
-              onClick={() => { ui.setSection(item.id); window.history.pushState(null, '', item.path); }}
+              onClick={() => {
+                window.history.pushState(null, '', item.path);
+                window.dispatchEvent(new PopStateEvent('popstate'));
+              }}
               className={`flex items-center gap-2 rounded-lg px-3 py-2 text-left text-xs transition ${
                 ui.section === item.id ? 'bg-accent text-white' : 'text-muted hover:bg-elevated hover:text-ink'}`}
             >
@@ -156,6 +160,7 @@ export function App() {
         </header>
         <div className="p-5"><Account /></div>
       </main>
+      <EntityDetails />
       <ConfirmDialog
         open={confirmTrading !== null}
         title={confirmTrading ? 'Включить реальную торговлю' : 'Выключить реальную торговлю'}

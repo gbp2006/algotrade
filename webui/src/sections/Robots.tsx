@@ -6,10 +6,11 @@ import { decisionInputs, decisionLabel } from '../lib/decisionView';
 import { money, time } from '../lib/format';
 import { robotEquity } from '../lib/robotEquity';
 import { renamePayload, validateRename } from '../lib/renameForm';
-import { accountLabelsForRobot, formatLinks } from '../lib/robotLinks';
+import { robotLabel } from '../lib/robotLinks';
 import { visibleRobots } from '../lib/robotVisibility';
 import { scheduleRunStatus, scheduleTime } from '../lib/scheduleView';
 import type { Robot, RuntimeState } from '../lib/types';
+import { EntityLink, RobotStatus } from '../components/EntityDetails';
 import { useUi } from '../store/ui';
 import {
   Badge, Card, DataTable, ErrorBox, FormDialog, Loading,
@@ -31,6 +32,12 @@ export function Robots() {
   const tab = useUi((s) => s.tab) || 'mine';
   const setTab = useUi((s) => s.setTab);
   const mode = useUi((s) => s.mode);
+  const robotQuery = useUi((s) => s.robotQuery);
+  const setRobotQuery = useUi((s) => s.setRobotQuery);
+  const grouped = useUi((s) => s.robotsGrouped);
+  const setGrouped = useUi((s) => s.setRobotsGrouped);
+  const collapsed = useUi((s) => s.collapsedRobotGroups);
+  const toggleGroup = useUi((s) => s.toggleRobotGroup);
   const queryClient = useQueryClient();
   const [notice, setNotice] = useState('');
   const [historyId, setHistoryId] = useState('');
@@ -51,8 +58,6 @@ export function Robots() {
   const runtime = useQuery({ queryKey: keys.runtime, queryFn: api.runtime, refetchInterval: 30_000 });
   const analytics = useQuery({ queryKey: keys.analytics, queryFn: api.analytics, refetchInterval: 30_000 });
   const accounts = useQuery({ queryKey: keys.accounts, queryFn: api.accounts });
-  // Подписи счетов для колонки «Работают на счетах» — те же данные, что в «Счетах».
-  const accountList = accounts.data ?? [];
   const changes = useQuery({
     queryKey: ['robot-history', historyId],
     queryFn: () => api.instanceHistory(historyId),
@@ -137,8 +142,26 @@ export function Robots() {
     equity: robotEquity(robot, runtimeById.get(robot.id), analytics.data),
   }));
 
+  const accountLabels = new Map((accounts.data ?? []).map((account) => [
+    String(account.id), String(account.label || account.id),
+  ]));
+  const search = robotQuery.trim().toLocaleLowerCase();
+  const matches = rows.filter((robot) => [
+    robotLabel(robot), robot.id, robot.strategy_name, robot.strategy, robot.instrument,
+    robot.account, accountLabels.get(String(robot.account ?? '')),
+  ].some((value) => value?.toLocaleLowerCase().includes(search)));
+  const groups = new Map<string, RobotRow[]>();
+  for (const robot of matches) {
+    const id = String(robot.account ?? '');
+    const group = groups.get(id) ?? [];
+    group.push(robot);
+    groups.set(id, group);
+  }
+  const accountGroups = Array.from(groups).sort(([a], [b]) =>
+    Number(!a) - Number(!b) || (accountLabels.get(a) || a).localeCompare(accountLabels.get(b) || b, 'ru'));
+
   const columns: ColumnDef<RobotRow, unknown>[] = [
-    { accessorFn: (row) => row.note || row.id, header: 'Робот', cell: ({ row }) => <div><b>{row.original.note || row.original.id}</b>
+    { accessorFn: (row) => row.note || row.id, header: 'Робот', cell: ({ row }) => <div><EntityLink section="robots" id={row.original.id}>{robotLabel(row.original)}</EntityLink>
       <div className="text-[10px] text-muted" title={row.original.description || ''}>
         {row.original.description
           ? (row.original.description.length > 90
@@ -162,14 +185,9 @@ export function Robots() {
         ))}
       </select>
     ) },
-    { id: 'accountLinks', header: 'Работают на счетах', enableSorting: false, cell: ({ row }) =>
-      <span className="text-[11px]"
-        title={accountLabelsForRobot(row.original, accountList).join(', ')}>
-        {formatLinks(accountLabelsForRobot(row.original, accountList))}
-      </span> },
     { accessorKey: 'mode', header: 'Режим', cell: ({ row }) => <Badge live={row.original.mode === 'live'} /> },
-    { accessorKey: 'status', header: 'Статус', cell: ({ row }) => row.original.status },
-    { accessorKey: 'position', header: 'Позиция', cell: ({ row }) => <span className="num">{row.original.position ?? 0}</span> },
+    { accessorKey: 'status', header: 'Статус', cell: ({ row }) => <RobotStatus status={row.original.status} /> },
+    { accessorKey: 'position', header: 'Позиция', cell: ({ row }) => <span className="num">{row.original.position ?? '—'}</span> },
     { accessorKey: 'equity', header: 'Equity', cell: ({ row }) => <span className="num">{money(row.original.equity)} ₽</span> },
     { id: 'actions', header: 'Управление', enableSorting: false, cell: ({ row }) => {
       const robot = row.original;
@@ -219,8 +237,42 @@ export function Robots() {
       <Tabs tabs={tabs} value={tab} onChange={setTab}>
         <TabPanel value="mine">
           <Card title="Роботы">
-            <DataTable data={rows} columns={columns} sortable columnToggle searchable
-              storageKey="robots" maxHeight="none" empty="Роботов нет — добавьте идею из Библиотеки" />
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <input className="input w-full sm:max-w-xs" type="search" aria-label="Поиск роботов"
+                placeholder="Робот, инструмент или счёт" value={robotQuery}
+                onChange={(event) => setRobotQuery(event.target.value)} />
+              <div role="group" aria-label="Вид списка" className="flex gap-1">
+                <button type="button" className={grouped ? 'btn-primary' : 'btn'} aria-pressed={grouped}
+                  onClick={() => setGrouped(true)}>По счетам</button>
+                <button type="button" className={grouped ? 'btn' : 'btn-primary'} aria-pressed={!grouped}
+                  onClick={() => setGrouped(false)}>Общий список</button>
+              </div>
+            </div>
+            {accounts.error && <ErrorBox error={accounts.error} />}
+            {grouped && matches.length > 0 ? <div className="grid gap-3">
+              {accountGroups.map(([id, group], index) => {
+                const open = !collapsed.includes(id) || Boolean(search);
+                return <section key={id} className="min-w-0 overflow-hidden rounded-lg border border-line">
+                  <div className="flex flex-wrap items-center gap-3 bg-elevated px-3 py-2">
+                    <button type="button" className="btn" aria-expanded={open} aria-controls={`robot-group-${index}`}
+                      aria-label={`${open ? 'Свернуть' : 'Раскрыть'} группу ${accountLabels.get(id) || id || 'Без счёта'}`}
+                      disabled={Boolean(search)} onClick={() => toggleGroup(id)}>{open ? '▾' : '▸'}</button>
+                    <h3 className="min-w-0 break-words text-sm font-semibold">
+                      <span className="mr-2 text-accent" aria-hidden="true">▣</span>
+                      {id ? <EntityLink section="accounts" id={id}>{accountLabels.get(id) || id}</EntityLink> : 'Без счёта'}
+                      {id && accountLabels.get(id) && accountLabels.get(id) !== id && <small className="ml-2 text-muted">{id}</small>}
+                    </h3>
+                    <span className="ml-auto rounded-full border border-line px-2 py-1 text-[11px] text-muted">
+                      {group.filter((robot) => robot.status === 'active').length} активных из {group.length}
+                    </span>
+                  </div>
+                  <div id={`robot-group-${index}`} hidden={!open}>
+                    {open && <DataTable data={group} columns={columns} sortable maxHeight="none" />}
+                  </div>
+                </section>;
+              })}
+            </div> : <DataTable data={matches} columns={columns} sortable columnToggle
+              storageKey="robots" maxHeight="none" empty={search ? 'Ничего не найдено' : 'Роботов нет — добавьте идею из Библиотеки'} />}
           </Card>
         </TabPanel>
 

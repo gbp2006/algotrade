@@ -6,6 +6,7 @@ import { money, time } from '../lib/format';
 import { depositCompare } from '../lib/infoPanels';
 import { activeRobotsForAccount, formatLinks, robotLabel } from '../lib/robotLinks';
 import type { CashFlowRow } from '../lib/types';
+import { EntityLink } from '../components/EntityDetails';
 import { useUi } from '../store/ui';
 import {
   Badge, Card, ConfirmDialog, DataTable, ErrorBox, FormDialog, Loading, TabPanel, Tabs,
@@ -185,7 +186,7 @@ export function Accounts() {
   });
 
   const columns: ColumnDef<AccountRow, unknown>[] = [
-    { accessorKey: 'label', header: 'Счёт', cell: ({ row }) => <b>{row.original.label}</b> },
+    { accessorKey: 'label', header: 'Счёт', cell: ({ row }) => <EntityLink section="accounts" id={row.original.id}>{row.original.label}</EntityLink> },
     { accessorKey: 'id', header: 'ID счёта', cell: ({ row }) =>
       <span className="num text-[11px]">{row.original.id}</span> },
     { id: 'robotNames', header: 'Работают роботы', enableSorting: false, cell: ({ row }) =>

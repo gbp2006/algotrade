@@ -32,7 +32,7 @@ const REQUIRED = [
   ['Описания алгоритмов', 'Шаблоны роботов', 'Дублировать в шаблон',
     'Экспорт JSON', 'Импорт JSON'],
   ['Мои роботы', 'Расписание', 'Дневник', 'Переименовать',
-    'Работают на счетах'],
+    'По счетам', 'Общий список'],
   ['Счета', 'Брокеры и коннекторы', 'Операции', 'Работают роботы',
     'Портфель против депозита', 'Депозит брокера', 'Опросить счета'],
   ['Сделки и заявки', 'Операции по счетам', 'История пересчёта лотности',
@@ -504,6 +504,39 @@ for (const [path, label] of [
   if (!active.includes(label)) problems.push(`deep-link ${path}: активен «${active}», ждали «${label}»`);
 }
 await deep.close();
+
+const linksPage = await browser.newPage();
+watch(linksPage);
+try {
+  await linksPage.setViewport({ width: 900, height: 800 });
+  await linksPage.goto(`${base}/robots`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await linksPage.waitForSelector('input[aria-label="Поиск роботов"]', { timeout: 15000 });
+  await clickButton(linksPage, 'По счетам');
+  const accountLink = await linksPage.waitForSelector('h3 a[href*="/accounts?detail="]', { timeout: 15000 });
+  const accountUrl = await accountLink.evaluate((link) => link.href);
+  await accountLink.click();
+  const dialog = '[role="dialog"]';
+  await linksPage.waitForFunction((selector) => document.querySelector(selector)?.textContent
+    .includes('История стоимости портфеля'), { timeout: 15000 }, dialog);
+  const robotLink = await linksPage.waitForSelector(`${dialog} a[href*="/robots?detail="]`, { timeout: 15000 });
+  await robotLink.click();
+  await linksPage.waitForSelector(`${dialog} a[href*="/accounts?detail="]`, { timeout: 15000 });
+  await linksPage.waitForFunction((selector) => document.querySelector(selector)?.textContent
+    .includes('Последний запуск по основному расписанию'), { timeout: 15000 }, dialog);
+  await linksPage.evaluate(() => window.history.back());
+  await linksPage.waitForFunction((url) => window.location.href === url, { timeout: 15000 }, accountUrl);
+  await linksPage.reload({ waitUntil: 'domcontentloaded' });
+  await linksPage.waitForSelector(`${dialog} select[aria-label="Период истории счёта"]`, { timeout: 15000 });
+  await linksPage.select(`${dialog} select`, '7');
+  if (!await clickButton(linksPage, 'Закрыть', await linksPage.$(dialog))) {
+    problems.push('счета и роботы: карточка не закрывается');
+  }
+  await linksPage.waitForSelector(dialog, { hidden: true, timeout: 15000 });
+} catch (error) {
+  problems.push(`счета и роботы: ${error.message}`);
+} finally {
+  await linksPage.close();
+}
 
 const chartPage = await browser.newPage();
 watch(chartPage);

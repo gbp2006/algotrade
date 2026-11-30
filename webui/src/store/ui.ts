@@ -7,6 +7,12 @@ interface UiState {
   tab: string;
   mode: Mode;
   accountId: string;
+  robotQuery: string;
+  robotsGrouped: boolean;
+  collapsedRobotGroups: string[];
+  setRobotQuery: (query: string) => void;
+  setRobotsGrouped: (grouped: boolean) => void;
+  toggleRobotGroup: (account: string) => void;
   theme: 'dark' | 'light';
   density: 'comfortable' | 'compact';
   setSection: (section: Section) => void;
@@ -27,6 +33,15 @@ export const useUi = create<UiState>()(persist((set, get) => ({
   tab: '',
   mode: 'ALL',
   accountId: '',
+  robotQuery: '',
+  robotsGrouped: true,
+  collapsedRobotGroups: [],
+  setRobotQuery: (robotQuery) => set({ robotQuery }),
+  setRobotsGrouped: (robotsGrouped) => set({ robotsGrouped }),
+  toggleRobotGroup: (account) => set(({ collapsedRobotGroups }) => ({
+    collapsedRobotGroups: collapsedRobotGroups.includes(account)
+      ? collapsedRobotGroups.filter((id) => id !== account) : [...collapsedRobotGroups, account],
+  })),
   theme: 'dark',
   density: 'comfortable',
   setSection: (section) => set({ section, tab: '' }),
@@ -47,7 +62,7 @@ export const useUi = create<UiState>()(persist((set, get) => ({
   name: 'algo.ui.v1',
   partialize: (state) => ({
     section: state.section, tab: state.tab, mode: state.mode,
-    accountId: state.accountId, theme: state.theme, density: state.density,
+    accountId: state.accountId, robotsGrouped: state.robotsGrouped, theme: state.theme, density: state.density,
   }),
   onRehydrateStorage: () => (state) => {
     if (!state) return;

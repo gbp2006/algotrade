@@ -11,21 +11,23 @@ function seconds(value: string): UTCTimestamp {
   return Math.floor(Date.parse(value) / 1000) as UTCTimestamp;
 }
 
-export function EquityChart({ data, mode }: { data: EquityResponse; mode: 'money' | 'percent' }) {
+export function EquityChart({ data, mode, height = 320, showFlows = true }: {
+  data: EquityResponse; mode: 'money' | 'percent'; height?: number; showFlows?: boolean;
+}) {
   const host = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     const node = host.current;
     if (!node || !data.snapshots.length) return;
     const chart: IChartApi = createChart(node, {
-      height: 320,
+      height,
       layout: { background: { color: 'transparent' }, textColor: '#8793a9' },
       grid: { vertLines: { visible: false }, horzLines: { color: '#26314955' } },
       rightPriceScale: { borderVisible: false },
       timeScale: { borderVisible: false, timeVisible: true },
     });
     const equity = chart.addLineSeries({ color: '#6d8cff', lineWidth: 2, title: 'Equity' });
-    const clean = chart.addLineSeries({ color: '#35d399', lineWidth: 1, title: 'Чистый результат' });
+    const clean = showFlows ? chart.addLineSeries({ color: '#35d399', lineWidth: 1, title: 'Чистый результат' }) : null;
 
     const firstSnapshot = data.snapshots[0];
     const first = firstSnapshot?.equity ?? 0;
@@ -50,12 +52,12 @@ export function EquityChart({ data, mode }: { data: EquityResponse; mode: 'money
       });
     }
     equity.setData(points);
-    clean.setData(cleanPoints);
+    clean?.setData(cleanPoints);
 
     const flowPoints: Point[] = data.markers
       .filter((marker) => seen.has(seconds(marker.timestamp)))
       .map((marker) => ({ time: seconds(marker.timestamp), value: marker.balance_after }));
-    if (flowPoints.length) {
+    if (showFlows && flowPoints.length) {
       const markerSeries = chart.addLineSeries({
         color: 'rgba(245,185,66,0)', lineWidth: 1, crosshairMarkerVisible: false,
         priceLineVisible: false, lastValueVisible: false,
@@ -71,10 +73,10 @@ export function EquityChart({ data, mode }: { data: EquityResponse; mode: 'money
     }
 
     chart.timeScale().fitContent();
-    const observer = new ResizeObserver(() => chart.resize(node.clientWidth, 320));
+    const observer = new ResizeObserver(() => chart.resize(node.clientWidth, height));
     observer.observe(node);
     return () => { observer.disconnect(); chart.remove(); };
-  }, [data, mode]);
+  }, [data, mode, height, showFlows]);
 
   return <div ref={host} className="w-full overflow-hidden rounded-lg border border-line" />;
 }
