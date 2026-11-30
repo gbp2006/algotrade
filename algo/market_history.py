@@ -119,14 +119,12 @@ def collect(broker, row: dict, now: dt.datetime, *, recent: bool) -> None:
 
 def run(seed) -> None:
     broker = None
-    seeded = False
     while True:
         WAKE.clear()
         try:
-            if not seeded:
-                seed()
-                seeded = True
             rows = instruments()
+            if seed({row["symbol"] for row in rows}):
+                rows = instruments()
             if rows and broker is None:
                 broker = FinamBroker.service()
             now = dt.datetime.now(MSK).replace(tzinfo=None)

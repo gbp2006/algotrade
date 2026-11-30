@@ -59,6 +59,27 @@ class MarketHistoryTests(unittest.TestCase):
         self.assertEqual(self.row()["recent_until"], "2026-11-30 15:00:00")
         self.assertFalse(self.row()["recent_error"])
 
+    def test_running_collector_discovers_new_robot_contract(self):
+        symbol = "SiZ6@RTSX"
+        seen = []
+
+        def seed(known):
+            seen.append(known)
+            if len(seen) == 1:
+                return False
+            market_history.add(symbol, "Доллар", dt.date(2026, 11, 1))
+            return True
+
+        with patch.object(market_history, "WAKE") as wake, patch.object(
+            market_history.FinamBroker, "service", return_value=self,
+        ):
+            wake.wait.side_effect = [None, StopIteration]
+            with self.assertRaises(StopIteration):
+                market_history.run(seed)
+
+        self.assertEqual(seen, [{self.symbol}, {self.symbol}])
+        self.assertIn(symbol, {call[0] for call in self.calls})
+
 
 if __name__ == "__main__":
     unittest.main()

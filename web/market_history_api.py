@@ -13,9 +13,9 @@ from web.instances_api import get_store
 router = APIRouter(prefix="/api/market-instruments")
 
 
-def seed() -> None:
-    """Перенести существующие привязки в реестр, не меняя карточки роботов."""
-    known = {r["symbol"] for r in market_history.instruments()}
+def seed(known: set[str]) -> bool:
+    """Добавить незарегистрированные контракты живых роботов."""
+    added = False
     day = dt.datetime.now(market_history.MSK).date()
     for row in get_store().list_instances(mode="live"):
         if row["status"] == "archived" or row["spec_id"] == "money_market":
@@ -27,6 +27,8 @@ def seed() -> None:
         if symbol not in known:
             market_history.add(symbol, instrument.label)
             known.add(symbol)
+            added = True
+    return added
 
 
 class InstrumentForm(BaseModel):
