@@ -323,5 +323,37 @@ class TestPerInstanceRun(_LiveEventsIsolated, unittest.TestCase):
         self.assertEqual(summary.call_args.args[2], {"no_service_key": 1})
 
 
+class TestExecutionBackfill(_LiveEventsIsolated, unittest.TestCase):
+    """Слот без сигналов всё равно обновляет исполнения из брокера."""
+
+    class Broker(BrokerFactory):
+        @staticmethod
+        def service():
+            return object()
+
+        def __new__(cls, secret=None, account=None):
+            return FakeBroker()
+
+    def test_no_plans_still_syncs_executions(self):
+        settings = lc.parse_settings({
+            "accounts": {"A1": {}},
+            "robots": {"r1": {"account": "A1", "pricing": "signal"}},
+        })
+        with mock.patch.object(mod, "live_settings_from_store", return_value=settings), \
+             mock.patch.object(mod, "FinamBroker", self.Broker), \
+             mock.patch.object(mod, "collect_signals", return_value=({}, [], [])), \
+             mock.patch.object(mod.tj, "sync_trades",
+                               return_value={"added": 1, "enriched": 2}) as sync, \
+             mock.patch.object(mod, "RobotStore", return_value=SimpleNamespace()), \
+             mock.patch.object(mod, "write_summary") as summary, \
+             mock.patch.object(mod, "sync_live_runtime", return_value=[]):
+            rc = mod.main([])
+        self.assertEqual(rc, 0)
+        sync.assert_called_once()
+        self.assertEqual(sync.call_args.args[1], "A1")
+        notes = summary.call_args.args[5]
+        self.assertTrue(any("факты брокера" in n for n in notes))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -221,6 +221,29 @@ def write_summary(day, args, counts, settings, plans, notes, fills,
     }, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+def sync_executions(settings, notes: list[str]) -> None:
+    """Подтянуть факты брокера по счетам роботов даже на слоте без сигналов.
+
+    Только observability: `sync_trades()` обогащает журнал реальной ценой и
+    комиссией, заявки и статусы не пересчитываются (ADR 30.11).
+    """
+    for acc_id in sorted({r.account for r in settings.robots.values()}):
+        acc = settings.accounts.get(acc_id)
+        if acc is None:
+            continue
+        try:
+            broker = FinamBroker(secret=resolve_secret(acc.key_ref),
+                                 account=acc_id)
+            synced = tj.sync_trades(broker, acc_id, csv_path=LIVE)
+        except Exception as exc:  # noqa: BLE001 — журнал наблюдения, не торговля
+            notes.append(f"{acc_id}: не удалось обновить исполнения: "
+                         f"{type(exc).__name__}")
+            continue
+        if synced.get("added") or synced.get("enriched"):
+            notes.append(f"{acc_id}: факты брокера в журнале: "
+                         f"+{synced['added']}, обновлено {synced['enriched']}")
+
+
 def early_exit(args, status: str, reason: str, *,
                robots: list[str] | None = None) -> int:
     """Записать отказ в журнал событий и свежую сводку, вернуть код прогона."""
@@ -294,6 +317,7 @@ def main(argv: list[str] | None = None) -> int:
         if recorded:
             notes.append(f"персональный журнал: решений {len(recorded)}")
         if not plans:
+            sync_executions(settings, notes)
             write_summary(day, args, {"noop": 1}, settings, plans, notes, fills)
             print(f"{day}: решений для боевых роботов нет")
             return 0
