@@ -143,6 +143,16 @@ class TestScheduledFund(unittest.TestCase):
         self.assertEqual(request.method, "POST")
         self.assertEqual(json.loads(request.data), {})
 
+    def test_morning_fund_does_not_rebalance_without_parameters(self):
+        argv = ["36_mm_rebalance.py", "--instance", "fund-1", "--slot-time", "10:05"]
+        script = runpy.run_path(str(ROOT / "scripts" / "36_mm_rebalance.py"))
+        with patch.object(sys, "argv", argv), patch(
+            "urllib.request.urlopen", side_effect=TimeoutError("timeout"),
+        ) as urlopen:
+            self.assertEqual(script["main"](), 1)
+        urlopen.assert_called_once()
+        self.assertTrue(urlopen.call_args.args[0].endswith("/api/instances/fund-1"))
+
 
 if __name__ == "__main__":
     unittest.main()

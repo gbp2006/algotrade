@@ -42,8 +42,9 @@ def main() -> int:
         try:
             instance = request(f"/api/instances/{args.instance}")
             regime = regime_for_slot(instance, args.slot_time)
-        except Exception as exc:  # noqa: BLE001 — без параметров работаем как обычно
+        except Exception as exc:  # noqa: BLE001 — планировщик повторит попытку
             print(f"не удалось прочитать параметры робота: {type(exc).__name__}: {exc}")
+            return 1
 
     payload = {} if not regime else {"regime": regime}
     req = urllib.request.Request(
