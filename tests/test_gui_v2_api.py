@@ -33,6 +33,23 @@ class TestGuiV2Api(unittest.TestCase):
         self.assertEqual(items[0]["mode"], "paper")
         self.assertEqual(items[0]["status"], "archived")
 
+    def test_archive_disables_all_jobs_and_preserves_schedule(self):
+        for job_id, owner in (("primary", "old-bot"), ("secondary", "old-bot"),
+                              ("unrelated", "system")):
+            self.store.upsert_job({
+                "id": job_id, "owner": owner, "command": "./run.sh test",
+                "times": ["13:50"], "enabled": True,
+            })
+
+        self.assertEqual(ia.action_view(self.store, "old-bot", "archive")["status"],
+                         "archived")
+        jobs = self.store.list_jobs(owner="old-bot")
+        self.assertEqual([job["enabled"] for job in jobs], [False, False])
+        self.assertEqual([job["times"] for job in jobs], [["13:50"], ["13:50"]])
+        self.assertFalse(self.store.upsert_job({**jobs[0], "enabled": True})["enabled"])
+        self.assertEqual([job["id"] for job in self.store.list_jobs(enabled_only=True)],
+                         ["unrelated"])
+
     def test_account_analytics_has_no_virtual_contour(self):
         self.store.set_runtime("old-bot", {"position": 3, "equity": 203000})
         data = ia.account_analytics(self.store)

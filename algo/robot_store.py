@@ -164,6 +164,8 @@ class RobotStore:
                 CREATE INDEX IF NOT EXISTS idx_runtime_updated
                   ON runtime_state(updated_at);
             """)
+            c.execute("UPDATE scheduler_jobs SET enabled=0 WHERE enabled=1 AND owner IN "
+                      "(SELECT id FROM instances WHERE status='archived')")
             # миграция существующих баз: ключ счёта и торговый код
             cols = {r[1] for r in c.execute("PRAGMA table_info(accounts)")}
             new_cols = {
@@ -691,8 +693,13 @@ class RobotStore:
         self._check_live(old["mode"], status, data)
         now = _now()
         with self._conn() as c:
-            c.execute("UPDATE instances SET status=?,updated_at=? WHERE id=?",
-                      (status, now, iid))
+            updated = c.execute(
+                "UPDATE instances SET status=?,updated_at=? WHERE id=? AND status=?",
+                (status, now, iid, old["status"]))
+            if not updated.rowcount:
+                raise ConflictError(f"{iid}: статус робота изменился, обновите карточку")
+            if status == "archived":
+                c.execute("UPDATE scheduler_jobs SET enabled=0 WHERE owner=?", (iid,))
             if pricing_fix:
                 c.execute("UPDATE instances SET pricing=? WHERE id=?",
                           (pricing_fix, iid))
@@ -765,6 +772,9 @@ class RobotStore:
                 "enabled=excluded.enabled,timeout=excluded.timeout,"
                 "stop_aware=excluded.stop_aware,catchup_template=excluded.catchup_template,"
                 "note=excluded.note", row)
+            c.execute(
+                "UPDATE scheduler_jobs SET enabled=0 WHERE id=? AND owner IN "
+                "(SELECT id FROM instances WHERE status='archived')", (jid,))
         return next((j for j in self.list_jobs() if j["id"] == jid), {})
 
     def delete_job(self, job_id: str) -> bool:
