@@ -67,7 +67,7 @@ await new Promise((r) => setTimeout(r, 1500));
 const results = [];
 for (let i = 0; i < 7; i += 1) {
   await page.evaluate((index) => {
-    (document.querySelectorAll('aside button')[index] ?? document.querySelector('aside button'))?.click();
+    document.querySelectorAll('aside nav button')[index]?.click();
   }, i);
   await page.waitForFunction((label) => [...document.querySelectorAll('button[role="tab"]')]
     .some((item) => item.textContent?.trim() === label), { timeout: 15000 }, REQUIRED[i][0]);
@@ -110,7 +110,7 @@ for (let i = 0; i < 7; i += 1) {
     problems.push('раздел 2: вкладка «Боевой контур» всё ещё есть');
   }
   const info = await page.evaluate((tabs) => ({
-    name: document.querySelector('aside button.bg-accent')?.textContent?.trim() ?? '?',
+    name: document.querySelector('aside nav [aria-current="page"]')?.textContent?.trim() ?? '?',
     length: document.getElementById('root')?.innerHTML.length ?? 0,
     text: (document.body.innerText || '').slice(0, 90).replace(/\n/g, ' '),
     tabs,
@@ -331,6 +331,7 @@ for (const handle of await robotTable.$$('button[role="tab"]')) {
   const label = await handle.evaluate((item) => item.textContent ?? '');
   if (label.includes('Мои роботы')) { await handle.click(); break; }
 }
+await clickButton(robotTable, 'Общий список');
 await new Promise((r) => setTimeout(r, 1200));
 const tableUi = await robotTable.evaluate(() => {
   const wrapper = document.querySelector('table')?.parentElement;
@@ -500,10 +501,41 @@ for (const [path, label] of [
   await deep.goto(`${base}${path}`, { waitUntil: 'domcontentloaded', timeout: 30000 });
   await new Promise((r) => setTimeout(r, 900));
   const active = await deep.evaluate(() =>
-    document.querySelector('aside button.bg-accent')?.textContent?.trim() ?? '');
+    document.querySelector('aside nav [aria-current="page"]')?.textContent?.trim() ?? '');
   if (!active.includes(label)) problems.push(`deep-link ${path}: активен «${active}», ждали «${label}»`);
 }
 await deep.close();
+
+const narrow = await browser.newPage();
+watch(narrow);
+try {
+  await narrow.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
+  await narrow.goto(`${base}/robots`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await narrow.waitForSelector('aside nav [aria-current="page"]', { timeout: 15000 });
+  const layout = await narrow.evaluate(() => {
+    const nav = document.querySelector('aside nav');
+    const trading = [...document.querySelectorAll('main header button')].find((item) =>
+      item.textContent?.includes('Торговля:'))?.getBoundingClientRect();
+    return {
+      scrollable: nav.scrollWidth > nav.clientWidth,
+      overflow: document.documentElement.scrollWidth > window.innerWidth,
+      visible: trading && trading.left >= 0 && trading.right <= 390 && trading.top < 844,
+    };
+  });
+  if (!layout.scrollable || layout.overflow || !layout.visible) {
+    problems.push('узкий экран: навигация, ширина страницы или видимость торговли');
+  }
+  await narrow.click('aside summary');
+  const themeBefore = await narrow.$eval('html', (item) => item.dataset.theme);
+  const themeButton = await narrow.waitForSelector('aside details[open] button', { visible: true, timeout: 5000 });
+  await themeButton.click();
+  await narrow.waitForFunction((initial) => document.documentElement.dataset.theme !== initial,
+    { timeout: 5000 }, themeBefore);
+} catch (error) {
+  problems.push(`узкий экран: ${error.message}`);
+} finally {
+  await narrow.close();
+}
 
 const linksPage = await browser.newPage();
 watch(linksPage);

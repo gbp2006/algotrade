@@ -63,3 +63,29 @@ button, input, select, textarea { font: inherit; }
 
 :root[data-density='compact'] .td { padding-top: 3px; padding-bottom: 3px; }
 :root[data-density='compact'] .card { padding: 12px; }
+
+.brand-mark {
+  display: flex;
+  width: 36px;
+  height: 36px;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 3px;
+  padding-bottom: 8px;
+  border: 1px solid #7188ee;
+  border-radius: 11px;
+  background: linear-gradient(145deg, #617ff5, #394a9d);
+}
+
+.brand-mark i {
+  width: 4px;
+  border-radius: 2px;
+  background: #f0f3ff;
+  transform: skewY(-21deg);
+}
+
+.brand-mark i:nth-child(1) { height: 8px; }
+.brand-mark i:nth-child(2) { height: 13px; }
+.brand-mark i:nth-child(3) { height: 18px; }
+
+.btn:disabled { cursor: not-allowed; opacity: .65; }
