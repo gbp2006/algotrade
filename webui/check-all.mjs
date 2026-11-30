@@ -3,6 +3,9 @@ import puppeteer from 'puppeteer-core';
 import { writeFileSync } from 'node:fs';
 
 const url = process.argv[2] || 'http://192.168.0.230/ui/';
+// Секреты только из окружения: ALGO_UI_USER / ALGO_UI_PASSWORD.
+const uiUser = process.env.ALGO_UI_USER || '';
+const uiPassword = process.env.ALGO_UI_PASSWORD || '';
 const browser = await puppeteer.launch({
   executablePath: '/usr/bin/google-chrome',
   headless: true,
@@ -36,6 +39,21 @@ const REQUIRED = [
 ];
 // Только безопасные действия: не трогаем ARM, STOP, удаление и реальные заявки.
 const SAFE_CLICKS = ['Опросить счета', 'Проверить'];
+
+// Панель теперь закрыта паролем: получаем сессию и кладём cookie в браузер.
+if (uiUser && uiPassword) {
+  const origin = new URL(url).origin;
+  const res = await fetch(`${origin}/api/login`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ user: uiUser, password: uiPassword, remember: true }),
+  });
+  if (!res.ok) throw new Error(`вход в панель: HTTP ${res.status}`);
+  const raw = res.headers.get('set-cookie') || '';
+  const value = raw.split(';')[0]?.split('=').slice(1).join('=') || '';
+  if (!value) throw new Error('вход в панель: сервер не вернул cookie');
+  await page.setCookie({ name: 'algo_panel', value, url: `${origin}/`,
+    httpOnly: true, sameSite: 'Lax' });
+}
 
 await page.goto(url, { waitUntil: 'networkidle2', timeout: 30000 });
 await page.waitForSelector('button[role="tab"]', { timeout: 15000 });

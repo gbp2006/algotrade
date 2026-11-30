@@ -93,7 +93,9 @@ curl http://192.168.0.230/api/health
 прогоны, код и тесты. Секреты VPN и SSH в проект не писать.
 
 Адреса на WSL:
-- GUI: `http://192.168.0.230/` (прямые ссылки всех семи разделов
+- GUI: `http://192.168.0.230/` (вход по логину `admin` и паролю, заданному на WSL
+  командой `./run.sh panel-auth`; флаг «Запомнить меня» хранит cookie год;
+  `check-ui` берёт логин/пароль из `ALGO_UI_USER`/`ALGO_UI_PASSWORD`). Прямые ссылки всех семи разделов
   `/portfolio`, `/charts`, `/library`, `/robots`, `/accounts`,
   `/history`, `/logs`, а также `/ui/...` отдают тот же React);
 - API: `http://192.168.0.230/api/...`;
@@ -107,6 +109,8 @@ curl http://192.168.0.230/api/health
 cd webui && npm test     # Vitest
 cd webui && npm run build# сборка в webui/dist
 ./run.sh check-ui       # headless: 7 разделов, вкладки, правка счёта, deep-link, 0 ошибок JS
+                        # (с паролем: ALGO_UI_USER=admin ALGO_UI_PASSWORD=... ./run.sh check-ui)
+./run.sh panel-auth     # НА WSL, один раз: интерактивно задать пароль входа (логин admin)
 ./scripts/deploy_wsl.sh --apply --restart                # выкладка на WSL; рестарт web и scheduler
 ./run.sh start-project   # НА WSL: PG → миграция → systemd → HTTP-проверка
 ./run.sh migrate-pg      # однократная миграция SQLite → PG (идемпотентна)

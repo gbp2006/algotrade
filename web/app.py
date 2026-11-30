@@ -1,7 +1,8 @@
 """Веб-дашборд бумажной торговли: тёмный интерфейс, активные инстансы из store.
 
 Запуск: uvicorn web.app:app --host 0.0.0.0 --port 8080
-Доступ: без авторизации — панель открыта только в домашней сети / через VPN.
+Доступ: по логину/паролю (логин `admin`, хэш в auth.json); локальные вызовы
+127.0.0.1 (планировщик/watchdog/health) авторизацию не требуют.
 """
 
 from __future__ import annotations
@@ -64,6 +65,7 @@ import sys  # noqa: E402
 
 sys.path.insert(0, str(ROOT))
 from algo.broker.finam import FinamBroker  # noqa: E402
+from algo import panel_auth  # noqa: E402
 from algo.configs import Config  # noqa: E402
 from algo.instance_configs import active_configs  # noqa: E402
 from algo.instruments import DEFAULT, INSTRUMENTS, margin, symbol as inst_symbol  # noqa: E402
@@ -95,6 +97,89 @@ app.include_router(library_router)
 app.mount("/static/img", StaticFiles(directory=str(Path(__file__).resolve().parent / "static" / "img")), name="static-img")
 if (WEBUI_DIST / "assets").is_dir():
     app.mount("/ui/assets", StaticFiles(directory=str(WEBUI_DIST / "assets")), name="ui-assets")
+
+# Вход в панель: всё, кроме страницы логина и локальных вызовов, требует cookie.
+# 127.0.0.1 — планировщик, watchdog и health-проверки: они не должны просить пароль.
+PUBLIC_PATHS = {"/login", "/api/login", "/api/logout", "/favicon.ico"}
+LOCAL_IPS = {"127.0.0.1", "::1", "::ffff:127.0.0.1"}
+
+
+@app.middleware("http")
+async def panel_guard(request, call_next):
+    client_ip = request.client.host if request.client else ""
+    if client_ip in LOCAL_IPS:
+        return await call_next(request)
+    path = request.url.path
+    if path in PUBLIC_PATHS or path.startswith(("/ui/assets/", "/static/img/")):
+        return await call_next(request)
+    if panel_auth.valid_token(request.cookies.get(panel_auth.COOKIE)):
+        return await call_next(request)
+    if path.startswith("/api/"):
+        return JSONResponse({"detail": "Нужно войти в панель"}, status_code=401)
+    return RedirectResponse("/login", status_code=303)
+
+
+def login_page() -> HTMLResponse:
+    """Простая форма без внешних ассетов: доступна до авторизации."""
+    return HTMLResponse("""<!doctype html><html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Вход в панель</title><style>
+body{background:#10131a;color:#dbe3f0;font:14px system-ui,sans-serif;
+ display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}
+form{background:#1a1f2b;padding:28px;border-radius:14px;width:320px}
+h1{font-size:18px;margin:0 0 18px}label{display:block;margin:12px 0 4px;color:#93a0b8;font-size:12px}
+input[type=text],input[type=password]{width:100%;box-sizing:border-box;padding:9px;border-radius:8px;
+ border:1px solid #33405a;background:#111722;color:inherit}
+button{margin-top:18px;width:100%;padding:10px;border:0;border-radius:8px;background:#3b82f6;color:#fff;cursor:pointer}
+.checkbox{display:flex;gap:8px;align-items:center;margin-top:12px;font-size:12px;color:#93a0b8}
+#msg{margin-top:12px;color:#f87171;min-height:16px;font-size:12px}
+</style></head><body><form id="f">
+<h1>Вход в панель торговли</h1>
+<label for="u">Логин</label><input id="u" type="text" value="admin" autocomplete="username">
+<label for="p">Пароль</label><input id="p" type="password" autocomplete="current-password">
+<label class="checkbox"><input id="r" type="checkbox" checked> Запомнить меня на этом ПК (1 год)</label>
+<div id="msg"></div><button type="submit">Войти</button></form>
+<script>
+document.getElementById('f').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const msg = document.getElementById('msg');
+  msg.textContent = '';
+  try {
+    const r = await fetch('/api/login', {method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({user: document.getElementById('u').value,
+        password: document.getElementById('p').value,
+        remember: document.getElementById('r').checked})});
+    if (!r.ok) { const d = await r.json().catch(()=>({})); msg.textContent = d.detail || 'Ошибка входа'; return; }
+    location.href = '/';
+  } catch (err) { msg.textContent = 'Нет связи с сервером'; }
+});
+</script></body></html>""")
+
+
+@app.get("/login", response_class=HTMLResponse)
+def login():
+    return login_page()
+
+
+@app.post("/api/login")
+def api_login(payload: dict):
+    user = str(payload.get("user") or "")
+    if not panel_auth.verify(user, str(payload.get("password") or "")):
+        raise HTTPException(401, "Неверный логин или пароль")
+    response = JSONResponse({"ok": True, "user": user})
+    response.set_cookie(
+        panel_auth.COOKIE, panel_auth.issue_token(user, bool(payload.get("remember", True))),
+        max_age=panel_auth.REMEMBER_SECONDS if payload.get("remember", True) else None,
+        httponly=True, samesite="lax", path="/")
+    return response
+
+
+@app.post("/api/logout")
+def api_logout():
+    response = JSONResponse({"ok": True})
+    response.delete_cookie(panel_auth.COOKIE, path="/")
+    return response
+
 
 _cache: dict[str, tuple[float, object]] = {}
 _refresh_q: queue.Queue = queue.Queue()

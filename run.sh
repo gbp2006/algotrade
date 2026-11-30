@@ -20,6 +20,7 @@ case "${1:-help}" in
   broker) "$PY" scripts/30_broker_check.py ;;
   paper-live) shift; "$PY" scripts/31_paper_live.py "$@" ;;
   backup) "$PY" scripts/95_backup_db.py ;;
+  panel-auth) "$PY" scripts/99_panel_auth.py "$@" ;;
   migrate-pg) "$PY" scripts/97_migrate_to_postgres.py ;;
   assign-paper-accounts) "$PY" scripts/98_assign_paper_accounts.py ;;
   start-project) bash scripts/start_project.sh ;;
@@ -76,6 +77,7 @@ usage: ./run.sh <команда>
   paper-live  бумажная торговля по живым котировкам (активные инстансы из store)
   report   отчёт по бумажному журналу: дни, сделки, P&L, метрики
   backup   консистентный бэкап trades/robots/paper_metrics в backups/db (0600)
+  panel-auth  однократно задать пароль входа в панель (логин admin, хэш в auth.json)
   migrate-pg  однократный перенос служебных данных SQLite в PostgreSQL
   assign-paper-accounts  развести бумажных роботов по отдельным TEST-счетам
   start-project  полный старт на WSL: PostgreSQL, миграция, панель, проверка

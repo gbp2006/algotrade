@@ -95,6 +95,7 @@ export const api = {
     post<Robot>(`/api/instances/${encodeURIComponent(iid)}/versions/${version}/restore`, {}),
   logs: (limit = 100) => get<{ items: LogItem[] }>(`/api/logs?limit=${limit}`),
   health: () => get<Health>('/api/health'),
+  logout: () => post<{ ok: boolean }>('/api/logout', {}),
   alertAcks: () => get<AlertAckState>('/api/alerts/ack'),
   ackAlerts: (items: { id: string; detail: string }[], active: string[]) =>
     post<AlertAckState>('/api/alerts/ack', { items, active }),

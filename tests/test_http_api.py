@@ -13,16 +13,19 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from algo import panel_auth  # noqa: E402
 from algo.robot_store import RobotStore  # noqa: E402
 from web import app as web_app
 from web import instances_api as api
 
 
-def request(app, method: str, path: str, payload=None):
+def request(app, method: str, path: str, payload=None, *,
+            client=("127.0.0.1", 1234), headers=(), with_headers=False):
     """Прямой вызов ASGI-приложения: статус + разобранный JSON."""
     body = json.dumps(payload).encode() if payload is not None else b""
     headers = [(b"host", b"testserver"), (b"content-type", b"application/json"),
-               (b"content-length", str(len(body)).encode())]
+               (b"content-length", str(len(body)).encode())] + [
+        (str(k).encode(), str(v).encode()) for k, v in headers]
     # spec_version 2.4: новая Starlette в FileResponse ждёт http.disconnect;
     # фейковый receive() его не шлёт, без этого поля тест висит на WSL.
     scope = {"type": "http", "asgi": {"version": "3.0", "spec_version": "2.4"},
@@ -30,7 +33,7 @@ def request(app, method: str, path: str, payload=None):
              "method": method, "scheme": "http", "path": path.split("?")[0],
              "raw_path": path.split("?")[0].encode(),
              "query_string": path.split("?")[1].encode() if "?" in path else b"",
-             "headers": headers, "client": ("127.0.0.1", 1234),
+             "headers": headers, "client": client,
              "server": ("testserver", 80), "root_path": ""}
 
     async def receive():
@@ -42,12 +45,16 @@ def request(app, method: str, path: str, payload=None):
         messages.append(msg)
 
     asyncio.run(app(scope, receive, send))
-    status = next(m["status"] for m in messages if m["type"] == "http.response.start")
+    start = next(m for m in messages if m["type"] == "http.response.start")
+    status = start["status"]
     raw = b"".join(m.get("body", b"") for m in messages if m["type"] == "http.response.body")
     try:
         parsed = json.loads(raw) if raw else None
     except ValueError:
         parsed = raw.decode("utf-8", "replace")
+    if with_headers:
+        return status, parsed, {k.decode().lower(): v.decode()
+                                for k, v in start.get("headers", [])}
     return status, parsed
 
 
@@ -65,6 +72,7 @@ class TestHTTPApi(unittest.TestCase):
             mock.patch.object(api, "STOP", d / "STOP"),
             mock.patch.object(web_app, "ALERTS", d / "alerts_seen.json"),
             mock.patch.object(web_app, "HEALTH", d / "health.json"),
+            mock.patch.object(panel_auth, "AUTH_PATH", d / "auth.json"),
         ]
         for p in self.patches:
             p.start()
@@ -76,6 +84,32 @@ class TestHTTPApi(unittest.TestCase):
         status, data = request(web_app.app, "GET", "/api/archive")
         self.assertEqual(status, 200)
         self.assertEqual(data["items"], [])
+
+    def test_panel_login_and_session(self):
+        (Path(self.tmp.name) / "health.json").write_text(
+            json.dumps({"ok": True, "problems": [], "warnings": []}), encoding="utf-8")
+        remote = ("192.168.0.10", 4321)
+        status, _ = request(web_app.app, "GET", "/api/health", client=remote)
+        self.assertEqual(status, 401)
+        status, _, headers = request(web_app.app, "POST", "/api/login",
+                                     {"user": "admin", "password": "any"},
+                                     client=remote, with_headers=True)
+        self.assertEqual(status, 401)  # пароль ещё не настроен
+        panel_auth.setup("very-secret-123")
+        status, _, headers = request(web_app.app, "POST", "/api/login",
+                                     {"user": "admin", "password": "very-secret-123",
+                                      "remember": True},
+                                     client=remote, with_headers=True)
+        self.assertEqual(status, 200)
+        cookie = headers.get("set-cookie", "")
+        self.assertIn("algo_panel=", cookie)
+        self.assertIn("max-age=31536000", cookie.lower())
+        token = cookie.split("algo_panel=")[1].split(";")[0]
+        status, _ = request(web_app.app, "GET", "/api/health", client=remote,
+                            headers=[("cookie", f"algo_panel={token}")])
+        self.assertEqual(status, 200)
+        status, _ = request(web_app.app, "GET", "/", client=remote)
+        self.assertEqual(status, 303)  # страница уводит на /login
 
     def test_robot_schedule_endpoints(self):
         self.store.create_instance({"id": "sched-1", "spec_id": "prostushka",

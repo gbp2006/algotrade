@@ -141,6 +141,11 @@ export function App() {
           <button type="button" className="btn" onClick={ui.toggleDensity}>
             {ui.density === 'compact' ? 'Компактная' : 'Комфортная'}
           </button>
+          <button type="button" className="btn" onClick={() => {
+            void api.logout().finally(() => { window.location.href = '/login'; });
+          }}>
+            Выйти
+          </button>
           <button type="button" className={trading.data?.enabled ? 'btn-danger' : 'btn'}
             onClick={() => setConfirmTrading(!trading.data?.enabled)}>
             Торговля: {trading.data?.enabled ? 'ВКЛ' : 'ВЫКЛ'}
