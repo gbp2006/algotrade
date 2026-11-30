@@ -142,6 +142,47 @@ class TestScheduler(unittest.TestCase):
             self.assertTrue(sch.due(jobs[0], datetime(2026, 11, 25, 13, 50), {}))
 
 
+    def test_funds_skip_without_equity(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = RobotStore(Path(tmp) / "robots.db")
+            store.init_db()
+            store.create_account({"id": "211", "mode": "LIVE", "key_ref": "acc:211"})
+            store.create_instance({"id": "r1", "spec_id": "prostushka",
+                                   "mode": "live", "status": "active",
+                                   "account": "211", "pricing": "marketable"})
+            job = sch.Job(id="inst:r1:schedule", command="echo", owner="r1")
+            from algo.broker import finam as finam_mod  # noqa: PLC0415
+            from algo.broker import live_guard as guard_mod  # noqa: PLC0415
+            with mock.patch("algo.broker.secrets.resolve_secret", return_value="s"), \
+                 mock.patch.object(finam_mod, "FinamBroker"), \
+                 mock.patch.object(guard_mod, "account_equity", return_value=0.0):
+                reason = sch.funds_skip(job, store)
+            self.assertIsNotNone(reason)
+            self.assertIn("нет equity", reason)
+
+    def test_zero_equity_slot_is_not_executed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            store = RobotStore(tmp / "robots.db")
+            store.init_db()
+            store.upsert_job({"id": "inst:r1:schedule", "owner": "r1",
+                              "command": "echo", "times": ["13:55"]})
+            with mock.patch.multiple(sch, STATE=tmp / "state.json",
+                                     LOG=tmp / "scheduler.log"), \
+                 mock.patch.dict("os.environ", {"ALGO_SCHEDULER_MODE": "robots"},
+                                 clear=True), \
+                 mock.patch.object(sch, "funds_skip",
+                                   return_value="211: нет equity счёта"), \
+                 mock.patch.object(sch.subprocess, "run") as run:
+                fired = sch.run_once(datetime(2026, 11, 25, 13, 55),
+                                     execute=True, store=store)
+            self.assertIn("inst:r1:schedule", fired)
+            self.assertEqual(run.call_count, 0)
+            runs = store.list_runs()
+            self.assertEqual(runs[0]["status"], "skipped")
+            self.assertIn("нет equity", runs[0]["detail"])
+            self.assertIn("SKIP-FUNDS", (tmp / "scheduler.log").read_text())
+
     def test_job_owner_is_passed_to_runner(self):
         job = sch.Job(id="inst:r1:schedule", command="./run.sh live-run", owner="r1")
         with tempfile.TemporaryDirectory() as tmp:

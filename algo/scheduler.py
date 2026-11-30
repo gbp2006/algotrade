@@ -16,7 +16,9 @@
 - задания выполняются в пуле потоков — один зависший робот не блокирует остальных;
 - при сбое — повторы с задержкой, результат пишется в `scheduler_runs`;
 - если сервис был выключен, пропущенные слоты догоняются в окне catch-up
-  (только если у задания есть `catchup_template` с правильной датой реплея).
+  (только если у задания есть `catchup_template` с правильной датой реплея);
+- слот робота не запускается без подтверждённого equity счёта (`SKIP-FUNDS`,
+  статус `skipped` в `scheduler_runs`, без ретраев) — ADR 30.11.
 Останов торговли — только через панель (`live_control`, «Стоп» робота);
 файловый STOP убран из боевого контура (ADR 29.11).
 """
@@ -155,6 +157,41 @@ def due(job: Job, now: datetime, last: dict[str, str]) -> bool:
 
 def _store() -> RobotStore:
     return RobotStore()
+
+
+def funds_skip(job: Job, st: RobotStore) -> str | None:
+    """Причина, по которой слот робота нельзя запускать: нет денег на счёте.
+
+    Проверка только читает equity через брокера и не меняет состояние роботов.
+    При недоступном ответе слот тоже пропускается: заявки без подтверждённых
+    денег не отправляются (ADR 30.11). Системные задания не проверяются.
+    """
+    if not str(job.id).startswith("inst:") or not job.owner or job.owner == "system":
+        return None
+    inst = st.get_instance(str(job.owner))
+    if not inst:
+        return None
+    acc_id = str(inst.get("account") or "")
+    if not acc_id:
+        return None
+    acc = next((a for a in st.list_accounts() if str(a.get("id")) == acc_id), None)
+    if acc is None:
+        return f"{acc_id}: счёт не описан в store"
+    if str(acc.get("mode") or "LIVE").upper() != "LIVE" or not acc.get("enabled", 1):
+        return f"{acc_id}: счёт выключен или не LIVE"
+    try:
+        from .broker.finam import FinamBroker
+        from .broker.live_guard import account_equity
+        from .broker.secrets import resolve_secret
+
+        key_ref = str(inst.get("key_ref") or acc.get("key_ref") or "")
+        broker = FinamBroker(secret=resolve_secret(key_ref), account=acc_id)
+        equity = account_equity(broker, acc_id)
+    except Exception as exc:  # noqa: BLE001 — нет ответа = нет подтверждённых денег
+        return f"{acc_id}: не удалось проверить equity ({type(exc).__name__})"[:200]
+    if not equity or float(equity) <= 0:
+        return f"{acc_id}: нет equity счёта — задание пропущено"
+    return None
 
 
 def load_jobs(store: RobotStore | None = None) -> list[Job]:
@@ -343,12 +380,17 @@ def run_once(now: datetime | None = None, execute: bool | None = None,
                     _log(f"SKIP-SYSTEM {job.id}: {job.command} (slot {stamp})")
                     st.finish_run(run_id, "log_only", "системное задание: дублирует systemd-таймер")
                     continue
-                _log(f"RUN {job.id}: {job.command} (slot {stamp})")
                 catchup = slot.date() != now.date() or stamp != now.strftime("%Y-%m-%d %H:%M")
                 if catchup and not job.catchup_template:
                     _log(f"SKIP {job.id}: пропущенный слот {stamp} без реплея")
                     st.finish_run(run_id, "skipped", "нет catchup_template")
                     continue
+                no_funds = funds_skip(job, st)
+                if no_funds:
+                    _log(f"SKIP-FUNDS {job.id}: {no_funds}")
+                    st.finish_run(run_id, "skipped", no_funds)
+                    continue
+                _log(f"RUN {job.id}: {job.command} (slot {stamp})")
                 pool.submit(_execute, job, slot, run_id, st)
     STATE.parent.mkdir(parents=True, exist_ok=True)
     STATE.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")

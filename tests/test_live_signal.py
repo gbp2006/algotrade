@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
@@ -67,6 +68,14 @@ class TestLiveSignal(unittest.TestCase):
             self.assertEqual(len(rows), 1)
             self.assertEqual(rows[0]["signal"], 1)
             self.assertEqual(rows[0]["symbol"], "CNYRUBF@RTSX")
+            sid = recorded[0]["signal_id"]
+            self.assertTrue(sid)
+            self.assertEqual(plan["signal_ids"]["live-1"], sid)
+            self.assertEqual(rows[0]["signal_id"], sid)
+            self.assertEqual(rows[0]["status"], "noop")
+            self.assertEqual(json.loads(rows[0]["inputs_json"])["strategy"],
+                             "prostushka")
+            self.assertIn("ma", json.loads(rows[0]["inputs_json"]))
 
     def test_repeated_collect_does_not_duplicate_decision(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -3,13 +3,16 @@
 Данные: Finam M5 (+ дневные бары) → `market.db`, оттуда же их читает панель.
 Решение: те же функции `algo.live.decision` / `algo.channel_live.channel_decision`,
 что и в бумажном контуре, но параметры берутся из карточки самого робота.
-Каждое решение пишется в персональный журнал `RobotStore.robot_decisions`.
+Каждое решение пишется в персональный журнал `RobotStore.robot_decisions`
+вместе со снимком входных данных, версией параметров и `signal_id`, по которому
+раннер привязывает решение к `client_id` заявки (ADR 30.11).
 Размер позиции по-прежнему считает боевой раннер от equity реального счёта.
 """
 
 from __future__ import annotations
 
 import datetime as dt
+import uuid
 from typing import Any
 
 from . import store as market
@@ -95,19 +98,27 @@ def collect(store: RobotStore, settings: LiveSettings, day: dt.date,
             continue
 
         when = dec.ts.strftime("%H:%M")
+        signal_id = uuid.uuid4().hex
         row = {"instance_id": iid, "day": str(day), "ts": when,
                "symbol": symbol, "signal": int(dec.target),
-               "price": float(dec.price), "detail": dec.detail}
-        if store.add_decision(iid, day, when, symbol, dec.target,
-                              dec.price, dec.detail):
+               "price": float(dec.price), "detail": dec.detail,
+               "signal_id": signal_id, "params_version": inst.get("version"),
+               "inputs": dict(dec.inputs or {}), "status": "noop"}
+        if store.add_decision(
+            iid, day, when, symbol, dec.target, dec.price, dec.detail,
+            signal_id=signal_id, params_version=inst.get("version"),
+            inputs=dict(dec.inputs or {}), status="noop",
+        ):
             recorded.append(row)
 
         plan = plans.setdefault((rs.account, rs.key_ref), {}).setdefault(symbol, {
             "target": 0, "price": float(dec.price), "robots": [],
-            "pricings": set(), "expiry": True, "exposures": [], "when": when,
+            "signal_ids": {}, "pricings": set(), "expiry": True,
+            "exposures": [], "when": when,
         })
         plan["target"] += int(dec.target)
         plan["robots"].append(iid)
+        plan["signal_ids"][iid] = signal_id
         plan["pricings"].add(rs.pricing.value if hasattr(rs.pricing, "value") else str(rs.pricing))
         plan["exposures"].append(float(cfg.exposure or rs.exposure or 1.0))
     return plans, notes, recorded

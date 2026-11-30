@@ -10,7 +10,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -24,6 +25,7 @@ class ChannelDecision:
     price: float
     ts: pd.Timestamp
     detail: str
+    inputs: dict[str, Any] = field(default_factory=dict)
 
 
 def _first_at(df: pd.DataFrame, hhmm: str, after=None):
@@ -59,10 +61,17 @@ def channel_decision(params: dict, m5: pd.DataFrame, position: int = 0,
         return None
     price = float(today["close"].iloc[-1])
 
+    def inp(**extra: Any) -> dict[str, Any]:
+        """Снимок входных данных решения — в персональный журнал робота."""
+        return {"strategy": "channel_break", "start": start, "switch": switch,
+                "direction": direction, "position": position, "price": price,
+                **extra}
+
     # утренняя граница: первая свеча дня >= start (в архиве — 09:00)
     b_time, _ = _first_at(today, start)
     if position != 0 and b_time is not None and end >= b_time and b_time == today.index[0]:
-        return ChannelDecision(0, price, end, "выход по утренней границе канала")
+        return ChannelDecision(0, price, end, "выход по утренней границе канала",
+                               inp(reason="утренняя граница", b_time=str(b_time)))
 
     # канал: от утренней границы до switch; направление — по закрытиям границ двух дней
     sw_time, _ = _first_at(today, switch)
@@ -93,10 +102,20 @@ def channel_decision(params: dict, m5: pd.DataFrame, position: int = 0,
             stop = max(ll, entry_price - sl)
             low = float(today["low"].iloc[-1])
             if low <= stop:
-                return ChannelDecision(0, price, end,
-                                       f"стоп {stop:.3f} (LL/entry-SL)")
-        return ChannelDecision(1, price, end, "удержание канала")
+                return ChannelDecision(
+                    0, price, end, f"стоп {stop:.3f} (LL/entry-SL)",
+                    inp(reason="стоп", hh=hh, ll=ll, stop=stop,
+                        prev_boundary=prev_boundary, b_close=b_close, up=up))
+        return ChannelDecision(
+            1, price, end, "удержание канала",
+            inp(reason="удержание", hh=hh, ll=ll,
+                prev_boundary=prev_boundary, b_close=b_close, up=up))
 
+    channel_inp = {"hh": hh, "ll": ll, "prev_boundary": prev_boundary,
+                   "b_close": b_close, "up": up, "sw_time": str(sw_time)}
     if up and end >= sw_time and price > hh:
-        return ChannelDecision(1, price, end, f"пробой HH {hh:.3f}, выход в {start}")
-    return ChannelDecision(0, price, end, "ожидание пробоя")
+        return ChannelDecision(1, price, end,
+                               f"пробой HH {hh:.3f}, выход в {start}",
+                               inp(reason="пробой HH", **channel_inp))
+    return ChannelDecision(0, price, end, "ожидание пробоя",
+                           inp(reason="ожидание", **channel_inp))

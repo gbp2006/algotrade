@@ -216,6 +216,39 @@ class TestAccountIsolation(unittest.TestCase):
                             for n in data["notes"]))
 
 
+    def test_no_equity_links_decision_as_skipped(self):
+        settings = lc.parse_settings({
+            "defaults": {"pricing": "signal"},
+            "accounts": {"A1": {}},
+            "robots": {"r1": {"account": "A1"}},
+        })
+        plan = {"target": 1, "price": 12.29, "robots": ["r1"],
+                "signal_ids": {"r1": "sig-1"}, "pricings": {"signal"},
+                "expiry": True, "exposures": [1.0], "when": "13:50"}
+        store = mock.MagicMock()
+        with tempfile.TemporaryDirectory() as tmp:
+            patches = (
+                mock.patch.object(mod, "live_settings_from_store",
+                                  return_value=settings),
+                mock.patch.object(mod, "collect_signals",
+                                  return_value=({("A1", ""):
+                                                 {"CNYRUBF@RTSX": plan}}, [], [])),
+                mock.patch.object(mod, "FinamBroker"),
+                mock.patch.object(mod, "resolve_secret", return_value="s"),
+                mock.patch.object(mod, "account_equity", return_value=0.0),
+                mock.patch.object(mod, "RobotStore", return_value=store),
+                mock.patch.object(mod, "SUMMARY", Path(tmp) / "live_run.json"),
+                mock.patch.object(mod, "write_summary"),
+                mock.patch.object(mod, "sync_live_runtime", return_value=[]),
+            )
+            with ExitStack() as stack:
+                for patcher in patches:
+                    stack.enter_context(patcher)
+                self.assertEqual(mod.main([]), 0)
+        store.link_decision.assert_called_once_with(
+            "sig-1", "", "skipped", mock.ANY)
+
+
 class TestPerInstanceRun(unittest.TestCase):
     """Одно задание планировщика = один робот, общая сводка не перетирается."""
 

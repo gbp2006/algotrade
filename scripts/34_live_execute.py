@@ -63,6 +63,14 @@ def summary_path(instance: str = "") -> Path:
     return SUMMARY.with_name(name)
 
 
+def link_decisions(store: RobotStore, symbols: dict, client_id: str = "",
+                   status: str = "noop", reason: str = "") -> None:
+    """Закрыть цепочку сигнал → заявка для всех роботов плана (ADR 30.11)."""
+    for plan in symbols.values():
+        for signal_id in (plan.get("signal_ids") or {}).values():
+            store.link_decision(signal_id, client_id, status or "noop", reason)
+
+
 def read_paper(day: date) -> list[dict]:
     if not PAPER.exists():
         return []
@@ -262,8 +270,9 @@ def main(argv: list[str] | None = None) -> int:
         except Exception as exc:  # noqa: BLE001 — без данных заявок не будет
             print(f"нет сервисного ключа для баров — {exc}")
             return 2
+        store = RobotStore()
         plans, signal_notes, recorded = collect_signals(
-            RobotStore(), settings, day, price_broker)
+            store, settings, day, price_broker)
         notes.extend(signal_notes)
         if recorded:
             notes.append(f"персональный журнал: решений {len(recorded)}")
@@ -280,12 +289,14 @@ def main(argv: list[str] | None = None) -> int:
                 note = f"{acc_id}: ключ счёта недоступен — {exc}"
                 notes.append(note)
                 print(note)
+                link_decisions(store, symbols, status="skipped", reason=note)
                 continue
             equity = account_equity(broker, acc_id)
             if equity is None or equity <= 0:
                 note = f"{acc_id}: нет equity счёта — заявок нет"
                 notes.append(note)
                 print(note)
+                link_decisions(store, symbols, status="skipped", reason=note)
                 continue
             notes.append(f"{acc_id}: equity {equity:.0f} ₽, экспозиции "
                          f"{sorted(set().union(*(p['exposures'] for p in symbols.values())))}")
@@ -302,6 +313,7 @@ def main(argv: list[str] | None = None) -> int:
                 note = f"{acc_id}: {uncertain} неопределённых заявок — ручная сверка"
                 notes.append(note)
                 print(note)
+                link_decisions(store, symbols, status="skipped", reason=note)
                 auto_pause_account(RobotStore(), acc_id, note, notes, broker=broker)
                 paused_accounts.append(acc_id)
                 continue
@@ -312,6 +324,7 @@ def main(argv: list[str] | None = None) -> int:
                 note = f"{acc_id}: сверка не прошла — {exc}"
                 notes.append(note)
                 print(note)
+                link_decisions(store, symbols, status="skipped", reason=note)
                 auto_pause_account(RobotStore(), acc_id, note, notes, broker=broker)
                 paused_accounts.append(acc_id)
                 continue
@@ -393,6 +406,8 @@ def main(argv: list[str] | None = None) -> int:
                                  account=acc_id, result_qty=target)
                     gateway.log_decision(stub, status, reason)
 
+                link_decisions(store, {sym: plan},
+                               client_id if status else "", status or "noop", reason)
                 counts[status or "noop"] = counts.get(status or "noop", 0) + 1
                 decisions[(acc_id, sym)] = status or "noop"
                 if reason:
@@ -448,7 +463,7 @@ def main(argv: list[str] | None = None) -> int:
                         "note": "факт позиции счёта (общая для роботов счёта)",
                     })
 
-        notes.extend(sync_live_runtime(RobotStore(), runtime_updates))
+        notes.extend(sync_live_runtime(store, runtime_updates))
         write_summary(day, args, counts, settings, plans, notes, fills,
                       paused=paused_accounts)
         print(f"live {day} [{owner_id or 'все'}]: {sum(counts.values())} решений, "

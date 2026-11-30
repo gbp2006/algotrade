@@ -6,7 +6,8 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from typing import Any
 
 import pandas as pd
 
@@ -19,6 +20,9 @@ class Decision:
     price: float
     ts: pd.Timestamp
     detail: str
+    # Структурные входные данные решения для журнала: без них по строке
+    # `detail` нельзя восстановить, какие именно бары/пороги дали сигнал.
+    inputs: dict[str, Any] = field(default_factory=dict)
 
 
 def _tf_bars(m5: pd.DataFrame, minutes: int) -> pd.DataFrame:
@@ -83,6 +87,7 @@ def decision(cfg: Config, m5: pd.DataFrame, day) -> Decision | None:
             return None
 
         sig = 1 if close > ma_val else (-1 if close < ma_val else 0)
+        sig_raw = sig
         # фильтр: за последние N баров не было закрытий против MA
         fbars = int(params.get("filter_bars", 0))
         if sig == 1 and fbars > 0:
@@ -96,7 +101,11 @@ def decision(cfg: Config, m5: pd.DataFrame, day) -> Decision | None:
                 sig = 0
         if sig == -1 and day.weekday() == 4 and not params.get("short_friday", False):
             sig = 0
-        return Decision(sig, close, ts, f"close {close:.3f} vs MA{bars} {ma_val:.4f}")
+        return Decision(
+            sig, close, ts, f"close {close:.3f} vs MA{bars} {ma_val:.4f}",
+            {"strategy": "prostushka", "tf": tf, "ma_bars": bars,
+             "ma": round(ma_val, 6), "close": close, "sig_raw": sig_raw,
+             "filter_bars": fbars, "entry": params["entry"]})
 
     if cfg.strategy == "donchian":
         # Решение 13:55,..., по дневному бару ПРЕДЫДУЩЕЙ календарной даты:
@@ -116,9 +125,13 @@ def decision(cfg: Config, m5: pd.DataFrame, day) -> Decision | None:
             return None
         target = int(sig.iloc[-1])
         close = float(m5.loc[ts, "close"])
-        return Decision(target, close, ts,
-                        f"Donchian {entry}/{exit_}: сигнал {target:+d} "
-                        f"по дню {sig.index[-1]:%Y-%m-%d}")
+        return Decision(
+            target, close, ts,
+            f"Donchian {entry}/{exit_}: сигнал {target:+d} "
+            f"по дню {sig.index[-1]:%Y-%m-%d}",
+            {"strategy": "donchian", "entry_window": entry, "exit_window": exit_,
+             "signal_day": f"{sig.index[-1]:%Y-%m-%d}", "raw_signal": target,
+             "close": close})
 
     if cfg.strategy == "universal":
         ts_ref = _first_at(today, params["ref"])
@@ -134,9 +147,13 @@ def decision(cfg: Config, m5: pd.DataFrame, day) -> Decision | None:
             sig = -1
         if sig == -1 and day.weekday() == 4 and not params.get("short_friday", False):
             sig = 0
-        return Decision(sig, close, ts,
-                        f"репер {ref:.3f}, close {close:.3f}, "
-                        f"порог +{params['long_off'] * 100:.1f}%/-{params['short_off'] * 100:.1f}%")
+        return Decision(
+            sig, close, ts,
+            f"репер {ref:.3f}, close {close:.3f}, "
+            f"порог +{params['long_off'] * 100:.1f}%/-{params['short_off'] * 100:.1f}%",
+            {"strategy": "universal", "ref": ref, "close": close,
+             "long_off": params["long_off"], "short_off": params["short_off"],
+             "ref_time": str(ts_ref), "entry_time": str(ts)})
 
     return None
 

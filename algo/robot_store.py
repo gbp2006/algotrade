@@ -135,6 +135,9 @@ class RobotStore:
                   day TEXT NOT NULL, ts TEXT NOT NULL, symbol TEXT NOT NULL,
                   signal INTEGER NOT NULL, price REAL NOT NULL,
                   detail TEXT DEFAULT '', created_at TEXT NOT NULL,
+                  signal_id TEXT DEFAULT '', client_id TEXT DEFAULT '',
+                  params_version INTEGER, inputs_json TEXT DEFAULT '',
+                  status TEXT DEFAULT 'noop', reason TEXT DEFAULT '',
                   UNIQUE(instance_id, day, ts, signal));
                 CREATE TABLE IF NOT EXISTS scheduler_jobs (
                   id TEXT PRIMARY KEY, owner TEXT NOT NULL DEFAULT 'system',
@@ -179,6 +182,17 @@ class RobotStore:
                 c.execute("ALTER TABLE instances ADD COLUMN description TEXT DEFAULT ''")
             if "template_id" not in icols:
                 c.execute("ALTER TABLE instances ADD COLUMN template_id TEXT DEFAULT ''")
+            # 30.11: цепочка «сигнал → решение → заявка». Старые базы получают
+            # колонки без пересборки таблицы; старые строки остаются пустыми.
+            dcols = {r[1] for r in c.execute("PRAGMA table_info(robot_decisions)")}
+            decision_cols = {
+                "signal_id": "TEXT DEFAULT ''", "client_id": "TEXT DEFAULT ''",
+                "params_version": "INTEGER", "inputs_json": "TEXT DEFAULT ''",
+                "status": "TEXT DEFAULT 'noop'", "reason": "TEXT DEFAULT ''",
+            }
+            for name, ddl in decision_cols.items():
+                if name not in dcols:
+                    c.execute(f"ALTER TABLE robot_decisions ADD COLUMN {name} {ddl}")
     # ---------- чтение ----------
     def list_instances(self, mode: str | None = None,
                        status: str | None = None,
@@ -823,17 +837,40 @@ class RobotStore:
             return [dict(r) for r in c.execute("SELECT * FROM runtime_state")]
 
     def add_decision(self, iid: str, day, ts: str, symbol: str,
-                     signal: int, price: float, detail: str = "") -> bool:
-        """Персональный журнал сигналов робота; повтор не создаёт строку."""
+                     signal: int, price: float, detail: str = "", *,
+                     signal_id: str = "", client_id: str = "",
+                     params_version: int | None = None,
+                     inputs: dict | None = None,
+                     status: str = "noop", reason: str = "") -> bool:
+        """Персональный журнал сигналов робота; повтор не создаёт строку.
+
+        `signal_id` — стабильный ключ решения, по которому раннер потом
+        привязывает `client_id` и итоговый статус (ADR 30.11).
+        """
+        inputs_json = json.dumps(inputs or {}, ensure_ascii=False, sort_keys=True)
         with self._conn() as c:
             before = c.total_changes
             c.execute(
                 "INSERT OR IGNORE INTO robot_decisions "
-                "(instance_id, day, ts, symbol, signal, price, detail, created_at) "
-                "VALUES (?,?,?,?,?,?,?,?)",
+                "(instance_id, day, ts, symbol, signal, price, detail, created_at, "
+                "signal_id, client_id, params_version, inputs_json, status, reason) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                 (iid, str(day), str(ts)[:19], symbol, int(signal), float(price),
-                 detail[:300], _now()))
+                 detail[:300], _now(), str(signal_id), str(client_id),
+                 params_version, inputs_json, str(status)[:40], str(reason)[:200]))
             return c.total_changes > before
+
+    def link_decision(self, signal_id: str, client_id: str = "",
+                      status: str = "", reason: str = "") -> bool:
+        """Привязать уже записанное решение к заявке и её статусу."""
+        if not signal_id:
+            return False
+        with self._conn() as c:
+            cur = c.execute(
+                "UPDATE robot_decisions SET client_id=?, status=?, reason=? "
+                "WHERE signal_id=?",
+                (str(client_id), str(status)[:40], str(reason)[:200], str(signal_id)))
+            return cur.rowcount > 0
 
     def list_decisions(self, iid: str, limit: int = 100) -> list[dict]:
         with self._conn() as c:

@@ -107,6 +107,26 @@ class TestRobotStoreStorage(unittest.TestCase):
                               "AND name LIKE 'ux_%'").fetchone()[0]
             self.assertEqual(n, 1)
 
+    def test_decision_links_signal_to_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = RobotStore(Path(tmp) / "robots.db")
+            store.init_db()
+            ok = store.add_decision(
+                "r-1", "2026-11-30", "13:50", "CNYRUBF@RTSX", 1, 12.345,
+                "close 12.345 vs MA3 12.3360", signal_id="sig-1",
+                params_version=4, inputs={"ma": 12.336, "close": 12.345},
+                status="noop")
+            self.assertTrue(ok)
+            self.assertFalse(store.link_decision("", "cid-1", "sent"))
+            self.assertTrue(store.link_decision(
+                "sig-1", "cid-1", "sent", "заявка отправлена"))
+            row = store.list_decisions("r-1")[0]
+            self.assertEqual(row["signal_id"], "sig-1")
+            self.assertEqual(row["client_id"], "cid-1")
+            self.assertEqual(row["status"], "sent")
+            self.assertEqual(row["params_version"], 4)
+            self.assertIn("ma", row["inputs_json"])
+
 
 if __name__ == "__main__":
     unittest.main()

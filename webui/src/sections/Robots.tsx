@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
 import { useEffect, useState } from 'react';
 import { api, keys } from '../lib/api';
+import { decisionInputs, decisionLabel } from '../lib/decisionView';
 import { money, time } from '../lib/format';
 import { robotEquity } from '../lib/robotEquity';
 import { renamePayload, validateRename } from '../lib/renameForm';
@@ -317,9 +318,14 @@ export function Robots() {
                       className="rounded-lg border-l-2 border-accent bg-elevated p-3">
                       <div className="flex justify-between text-[11px] text-muted">
                         <span>{String(row.day)} · {String(row.ts)} · {String(row.symbol)}</span>
-                        <span>сигнал {String(row.signal)} · {String(row.price)}</span>
+                        <span>{decisionLabel(row)}</span>
                       </div>
                       {row.detail ? <div className="mt-1 text-xs">{String(row.detail)}</div> : null}
+                      {decisionInputs(row) ? (
+                        <div className="num mt-1 text-[10px] text-muted">
+                          входные данные: {decisionInputs(row)}
+                        </div>
+                      ) : null}
                     </div>
                   ))}
                 </div>
