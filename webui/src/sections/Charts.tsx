@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  createChart, type CandlestickData, type IChartApi, type SeriesMarker,
+  createChart, type IChartApi, type ISeriesApi, type SeriesMarker,
   type UTCTimestamp,
 } from 'lightweight-charts';
 import { api, keys } from '../lib/api';
@@ -32,32 +32,60 @@ function Candles({ bars, markers, onSelect }: {
   bars: Bar[]; markers: SeriesMarker<UTCTimestamp>[]; onSelect: (time: UTCTimestamp | null) => void;
 }) {
   const host = useRef<HTMLDivElement | null>(null);
+  const chartRef = useRef<IChartApi | null>(null);
+  const seriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
+  const fitted = useRef(false);
   useEffect(() => {
     const node = host.current;
-    if (!node || !bars.length) return;
-    const chart: IChartApi = createChart(node, {
+    if (!node) return;
+    const chart = createChart(node, {
       height: 460,
       layout: { background: { color: 'transparent' }, textColor: '#8793a9' },
       grid: { vertLines: { visible: false }, horzLines: { color: '#26314955' } },
       timeScale: { borderVisible: false, timeVisible: true },
     });
-    const candles = chart.addCandlestickSeries({
+    chartRef.current = chart;
+    seriesRef.current = chart.addCandlestickSeries({
       upColor: '#35d399', downColor: '#ff6373',
       borderUpColor: '#35d399', borderDownColor: '#ff6373',
       wickUpColor: '#35d399', wickDownColor: '#ff6373',
     });
-    const data: CandlestickData[] = bars.map(([label, open, high, low, close]) => ({
-      time: barTime(label), open, high, low, close,
-    }));
-    candles.setData(data);
-    candles.setMarkers(markers);
     chart.subscribeClick(({ time }) => onSelect(typeof time === 'number' ? time : null));
-    chart.timeScale().fitContent();
     const observer = new ResizeObserver(() => chart.resize(node.clientWidth, 460));
     observer.observe(node);
-    return () => { observer.disconnect(); chart.remove(); };
-  }, [bars, markers, onSelect]);
-  return <div ref={host} className="w-full overflow-hidden rounded-lg border border-line" />;
+    return () => {
+      observer.disconnect();
+      chart.remove();
+      chartRef.current = null;
+      seriesRef.current = null;
+      fitted.current = false;
+    };
+  }, [onSelect]);
+
+  useEffect(() => {
+    seriesRef.current?.setData(bars.map(([label, open, high, low, close]) => ({
+      time: barTime(label), open, high, low, close,
+    })));
+    if (!fitted.current && chartRef.current) {
+      chartRef.current.timeScale().fitContent();
+      fitted.current = true;
+    }
+  }, [bars, onSelect]);
+  useEffect(() => {
+    seriesRef.current?.setMarkers(markers);
+  }, [markers, onSelect]);
+
+  return <div role="group" aria-label="График свечей">
+    <div className="mb-2 flex flex-wrap gap-2">
+      <button className="btn" onClick={() => chartRef.current?.timeScale().fitContent()}>
+        Весь период
+      </button>
+      <button className="btn" onClick={() => chartRef.current?.timeScale().scrollToRealTime()}>
+        К последней свече
+      </button>
+    </div>
+    <div ref={host} className="w-full overflow-hidden rounded-lg border border-line" />
+  </div>;
 }
 
 const tabs = [
@@ -79,7 +107,6 @@ export function Charts() {
   const [endDate, setEndDate] = useState('');
   const [days, setDays] = useState(2);
   const [selectedBar, setSelectedBar] = useState<UTCTimestamp | null>(null);
-  useEffect(() => setSelectedBar(null), [symbol, tf, days, endDate]);
   const allowedDays = chartDays[tf] ?? [2];
   const windowDays = Math.min(days, Math.max(...allowedDays));
   const instruments = useQuery({
@@ -91,8 +118,13 @@ export function Charts() {
     if (!visible.some((r) => r.id === selected)) setSelected(visible[0]?.id ?? '');
   }, [robots.data, mode, selected]);
   const robot = visible.find((r) => r.id === selected) ?? visible[0];
+  const candleKey = symbol
+    ? ['candles', 'market', symbol, tf, windowDays, endDate]
+    : ['candles', 'robot', robot?.id ?? '', tf];
+  const chartKey = JSON.stringify(candleKey);
+  useEffect(() => setSelectedBar(null), [chartKey]);
   const candles = useQuery({
-    queryKey: ['candles', tf, robot?.id ?? '', symbol, windowDays, endDate],
+    queryKey: candleKey,
     queryFn: () => symbol ? api.marketCandles(symbol, tf, windowDays, endDate)
       : api.candles(tf, 2, robot?.id ?? ''),
     enabled: Boolean(symbol || robot),
@@ -235,63 +267,84 @@ export function Charts() {
         {strip.cells.map((cell) => <Kpi key={cell.label} label={cell.label} value={cell.value} />)}
       </div>
       <p className="mb-3 text-[11px] text-muted">{strip.sub}</p>
-      <div className="flex flex-wrap items-center gap-2">
-        <select className="input w-auto" value={tf} onChange={(e) => setTf(e.target.value)}>
-          {periods.map((p) => <option key={p} value={p}>{p}</option>)}
-        </select>
-        <select aria-label="Торговый инструмент графика" className="input w-auto" value={symbol}
-          onChange={(event) => setSymbol(event.target.value)}>
-          <option value="">Инструмент выбранного робота</option>
-          {(instruments.data ?? []).map((item) => <option key={item.symbol} value={item.symbol}>
-            {item.symbol}
-          </option>)}
-        </select>
-        {symbol && <>
-          <input type="date" aria-label="Дата конца графика" className="input w-auto"
-            value={endDate} onChange={(event) => setEndDate(event.target.value)} />
-          <select className="input w-auto" aria-label="Период графика" value={windowDays}
-            onChange={(event) => setDays(Number(event.target.value))}>
-            {allowedDays.map((value) =>
-              <option key={value} value={value}>{value} дней</option>)}
-          </select>
-        </>}
-        <select className="input w-auto max-w-[240px]" value={robot?.id ?? ''}
-          disabled={Boolean(symbol)}
-          title="Робот и инструмент графика"
-          onChange={(e) => setSelected(e.target.value)}>
-          {visible.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.note || item.id} · {item.instrument}
-            </option>
-          ))}
-        </select>
-        {last && <span className="num text-xs">Цена: {money(last[4], 2)}</span>}
-        <label className="ml-3 text-[11px] text-muted">
-          <input type="checkbox" className="mr-1" checked={layers.trades}
-            onChange={(e) => setLayers({ ...layers, trades: e.target.checked })} />
-          Сделки роботов
-        </label>
-        <label className="text-[11px] text-muted">
-          <input type="checkbox" className="mr-1" checked={layers.orders}
-            onChange={(e) => setLayers({ ...layers, orders: e.target.checked })} />
-          Активные заявки
-        </label>
-        <label className="text-[11px] text-muted">
-          <input type="checkbox" className="mr-1" checked={layers.flows}
-            onChange={(e) => setLayers({ ...layers, flows: e.target.checked })} />
-          Денежные потоки
-        </label>
-      </div>
       <div className="mt-4 grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px]">
         <div>
-          {candles.isLoading && <Loading />}
-          {candles.error && <ErrorBox error={candles.error} />}
           <Tabs tabs={tabs} value={tab} onChange={setTab}>
             <TabPanel value="market-instruments"><MarketInstruments /></TabPanel>
             <TabPanel value="candles">
+              <div className="mb-3 grid gap-3 rounded-lg border border-line p-3">
+                <div className="flex flex-wrap items-end gap-3">
+                  <label className="grid gap-1 text-xs text-muted">
+                    Инструмент
+                    <select aria-label="Торговый инструмент графика" className="input w-full" value={symbol}
+                      onChange={(event) => setSymbol(event.target.value)}>
+                      <option value="">По выбранному роботу</option>
+                      {(instruments.data ?? []).map((item) => <option key={item.symbol} value={item.symbol}>
+                        {item.symbol}
+                      </option>)}
+                    </select>
+                  </label>
+                  {!symbol && <label className="grid max-w-full gap-1 text-xs text-muted">
+                    Робот
+                    <select className="input w-full max-w-[240px]" value={robot?.id ?? ''}
+                      onChange={(event) => setSelected(event.target.value)}>
+                      {visible.map((item) => <option key={item.id} value={item.id}>
+                        {item.note || item.id} · {item.instrument}
+                      </option>)}
+                    </select>
+                  </label>}
+                  <label className="grid gap-1 text-xs text-muted">
+                    Таймфрейм
+                    <select className="input w-full" value={tf} onChange={(event) => setTf(event.target.value)}>
+                      {periods.map((period) => <option key={period} value={period}>{period}</option>)}
+                    </select>
+                  </label>
+                  {symbol && <>
+                    <label className="grid gap-1 text-xs text-muted">
+                      Глубина
+                      <select className="input w-full" aria-label="Период графика" value={windowDays}
+                        onChange={(event) => setDays(Number(event.target.value))}>
+                        {allowedDays.map((value) => <option key={value} value={value}>{value} дней</option>)}
+                      </select>
+                    </label>
+                    <label className="grid gap-1 text-xs text-muted">
+                      Дата окончания
+                      <input type="date" aria-label="Дата конца графика" className="input w-full"
+                        value={endDate} onChange={(event) => setEndDate(event.target.value)} />
+                    </label>
+                  </>}
+                </div>
+                <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2">
+                  <fieldset className="flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted">
+                    <legend className="sr-only">Слои графика</legend>
+                    <label>
+                      <input type="checkbox" className="mr-1" checked={layers.trades}
+                        onChange={(event) => setLayers({ ...layers, trades: event.target.checked })} />
+                      Сделки роботов
+                    </label>
+                    <label>
+                      <input type="checkbox" className="mr-1" checked={layers.orders}
+                        onChange={(event) => setLayers({ ...layers, orders: event.target.checked })} />
+                      Активные заявки
+                    </label>
+                    <label>
+                      <input type="checkbox" className="mr-1" checked={layers.flows}
+                        onChange={(event) => setLayers({ ...layers, flows: event.target.checked })} />
+                      Денежные потоки
+                    </label>
+                  </fieldset>
+                  {last && <span className="num text-xs">Цена: {money(last[4], 2)}</span>}
+                </div>
+              </div>
+              {instruments.error && <ErrorBox error={instruments.error} />}
+              {candles.isLoading && <Loading />}
+              {candles.error && <ErrorBox error={candles.error} />}
               {symbol && layers.trades && fills.error && <ErrorBox error={fills.error} />}
-              {candles.data?.length ? <Candles bars={candles.data} markers={markers} onSelect={setSelectedBar} />
-                : !candles.isLoading && <div className="empty">Нет свечей за выбранный период</div>}
+              {candles.data?.length ? (
+                <Candles key={chartKey}
+                  bars={candles.data} markers={markers} onSelect={setSelectedBar} />
+              ) : !candles.isLoading && !candles.error &&
+                <div className="empty">Нет свечей за выбранный период</div>}
             </TabPanel>
             <TabPanel value="orders">
               <Card title="Сделки роботов (журнал заявок)">

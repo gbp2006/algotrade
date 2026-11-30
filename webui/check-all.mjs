@@ -505,6 +505,43 @@ for (const [path, label] of [
 }
 await deep.close();
 
+const chartPage = await browser.newPage();
+watch(chartPage);
+try {
+  await chartPage.goto(`${base}/charts`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+  await chartPage.waitForSelector('button[role="tab"]', { timeout: 15000 });
+  await clickButton(chartPage, 'Свечи и индикаторы');
+  const instrument = 'select[aria-label="Торговый инструмент графика"]';
+  const canvas = '[aria-label="График свечей"] canvas';
+  await chartPage.waitForFunction((selector) => [...(document.querySelector(selector)?.options ?? [])]
+    .some((option) => option.value), { timeout: 15000 }, instrument);
+  const symbol = await chartPage.$eval(instrument, (select) =>
+    [...select.options].find((option) => option.value).value);
+  await chartPage.select(instrument, symbol);
+  const original = await chartPage.waitForSelector(canvas, { timeout: 15000 });
+  await chartPage.$eval('[role="tabpanel"][data-state="active"] fieldset', (group) => {
+    const layer = [...group.querySelectorAll('label')].find((label) =>
+      label.textContent.trim() === 'Сделки роботов');
+    layer.querySelector('input').click();
+  });
+  await chartPage.evaluate(() => new Promise((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  if (!await original.evaluate((node) => node.isConnected)) {
+    problems.push('график: смена слоя пересоздала холст и сбросила масштаб');
+  }
+  for (const label of ['Весь период', 'К последней свече']) {
+    if (!await clickButton(chartPage, label)) problems.push(`график: нет кнопки «${label}»`);
+  }
+  await clickButton(chartPage, 'Заявки брокера');
+  if (await chartPage.$(instrument)) {
+    problems.push('график: настройки свечей видны во вкладке заявок');
+  }
+} catch (error) {
+  problems.push(`график: ${error.message}`);
+} finally {
+  await chartPage.close();
+}
+
 console.log(JSON.stringify({ results, problems }, null, 2));
 await browser.close();
 if (problems.length || results.some((row) => row.length < 100)) process.exitCode = 1;
