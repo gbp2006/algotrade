@@ -97,6 +97,7 @@ curl http://192.168.0.230/api/health
   командой `./run.sh panel-auth`; флаг «Запомнить меня» хранит cookie год;
   внутри WSL панель слушает `http://127.0.0.1:8080/`, внешне — через Windows
   portproxy; автостарт WSL описан в `docs/how-to.md`, источники — `infra/windows/`;
+  задание фонда обращается к этому же локальному адресу (`ALGO_PANEL_URL` для переопределения);
   `check-ui` берёт логин/пароль из `ALGO_UI_USER`/`ALGO_UI_PASSWORD`). Прямые ссылки всех семи разделов
   `/portfolio`, `/charts`, `/library`, `/robots`, `/accounts`,
   `/history`, `/logs`, а также `/ui/...` отдают тот же React);

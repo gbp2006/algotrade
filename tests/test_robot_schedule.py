@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import io
+import json
+import os
+import runpy
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -118,6 +123,25 @@ class TestStoreRoundTrip(unittest.TestCase):
             self.assertFalse(disabled["enabled"])
             self.assertEqual(disabled["times"], ["09:30", "18:45"])
             self.assertFalse(rs.all_schedules(store)["p-base"]["enabled"])
+
+
+class TestScheduledFund(unittest.TestCase):
+    def test_uses_wsl_panel_port(self):
+        argv = ["36_mm_rebalance.py", "--instance", "fund-1", "--slot-time", "23:00"]
+        env = {key: value for key, value in os.environ.items() if key != "ALGO_PANEL_URL"}
+        with patch.dict(os.environ, env, clear=True), patch.object(sys, "argv", argv):
+            script = runpy.run_path(str(ROOT / "scripts" / "36_mm_rebalance.py"))
+            with patch("urllib.request.urlopen", side_effect=[
+                io.BytesIO(json.dumps(FUND).encode()),
+                io.BytesIO(b'{"ok": true}'),
+            ]) as urlopen:
+                self.assertEqual(script["main"](), 0)
+        lookup, rebalance = urlopen.call_args_list
+        self.assertEqual(lookup.args[0], "http://127.0.0.1:8080/api/instances/fund-1")
+        request = rebalance.args[0]
+        self.assertEqual(request.full_url, "http://127.0.0.1:8080/api/money-market/fund-1/rebalance")
+        self.assertEqual(request.method, "POST")
+        self.assertEqual(json.loads(request.data), {})
 
 
 if __name__ == "__main__":
