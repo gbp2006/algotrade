@@ -23,7 +23,7 @@ export default defineConfig({
           if (!id.includes('node_modules')) return;
           if (id.includes('lightweight-charts')) return 'charts';
           if (id.includes('@tanstack')) return 'query';
-          // React, radix, zod и прочее оставляем вместе: попытка выделить
+          // React, Radix и прочее оставляем вместе: попытка выделить
           // react отдельно создаёт цикл vendor ↔ react из-за scheduler/radix.
           return 'vendor';
         },
