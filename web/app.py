@@ -240,14 +240,33 @@ def alerts_digest(wd: dict | None) -> str:
     return hashlib.sha1("\n".join(items).encode("utf-8")).hexdigest()[:16]
 
 
+def _alerts_state() -> dict:
+    """Общее состояние прочитанных алертов; битый файл = пустое состояние."""
+    if not ALERTS.exists():
+        return {}
+    try:
+        value = json.loads(ALERTS.read_text(encoding="utf-8"))
+        return value if isinstance(value, dict) else {}
+    except Exception:  # noqa: BLE001 — битый файл не должен ронять панель
+        return {}
+
+
+def _write_alerts_state(digest: str, items: list[dict]) -> None:
+    ALERTS.parent.mkdir(parents=True, exist_ok=True)
+    ALERTS.write_text(json.dumps({"digest": str(digest or ""), "items": items,
+                                  "at": datetime.now(MSK).isoformat()},
+                                 ensure_ascii=False), encoding="utf-8")
+
+
 def alerts_seen() -> str:
     """Отпечаток, который пользователь отметил прочитанным."""
-    if not ALERTS.exists():
-        return ""
-    try:
-        return str(json.loads(ALERTS.read_text(encoding="utf-8")).get("digest", ""))
-    except Exception:  # noqa: BLE001 — битый файл не должен ронять панель
-        return ""
+    return str(_alerts_state().get("digest") or "")
+
+
+def alerts_acked() -> list[dict]:
+    """Прочитанные алерты дашборда: id + текст на момент прочтения."""
+    items = _alerts_state().get("items") or []
+    return [x for x in items if isinstance(x, dict) and str(x.get("id") or "")]
 
 
 def quote_for(inst, day=None) -> dict:
@@ -469,7 +488,10 @@ def state():
     ok = bool(wd and wd.get("ok"))
     digest = alerts_digest(wd)
     if not digest and ALERTS.exists():
-        ALERTS.unlink()          # алертов нет — снимаем отметку, чтобы повтор показать
+        # алертов сторожа нет — снимаем только их отметку, сохраняя «Прочитано» дашборда
+        items = alerts_acked()
+        if _alerts_state().get("digest"):
+            _write_alerts_state("", items)
     seen = alerts_seen()
 
     return JSONResponse({
@@ -663,16 +685,48 @@ def api_quote(config: str | None = None):
         return JSONResponse({"error": str(e)[:160]})
 
 
+@app.get("/api/alerts/ack")
+def get_alerts_ack():
+    """Прочитанные алерты дашборда (общее состояние для всех браузеров)."""
+    return {"digest": alerts_seen(), "items": alerts_acked()}
+
+
 @app.post("/api/alerts/ack")
-def ack_alerts():
-    """Отметить текущий набор алертов прочитанным (общий для всех браузеров)."""
+def ack_alerts(payload: dict | None = None):
+    """Отметить алерты прочитанными; без тела — старый вызов для сторожа."""
     wd = read_health()
     digest = alerts_digest(wd)
-    if not digest:
-        ALERTS.unlink(missing_ok=True)
-        return {"digest": "", "dismissed": False}
-    ALERTS.write_text(json.dumps({"digest": digest,
-                                  "at": datetime.now(MSK).isoformat()},
-                                 ensure_ascii=False), encoding="utf-8")
-    return {"digest": digest, "dismissed": True}
+    items_in = (payload or {}).get("items") or []
+    if not items_in:
+        if not digest:
+            ALERTS.unlink(missing_ok=True)
+            return {"digest": "", "dismissed": False, "items": []}
+        _write_alerts_state(digest, alerts_acked())
+        return {"digest": digest, "dismissed": True, "items": alerts_acked()}
+
+    now = datetime.now(MSK).isoformat()
+    acked = {str(x["id"]): x for x in alerts_acked()}
+    for raw in items_in:
+        if not isinstance(raw, dict):
+            continue
+        iid = str(raw.get("id") or "").strip()
+        if not iid:
+            continue
+        acked[iid] = {"id": iid, "detail": str(raw.get("detail") or "")[:300],
+                      "at": now}
+    # снимаем отметки с алертов, которых больше нет в текущем наборе
+    active = {str(x) for x in ((payload or {}).get("active") or [])}
+    if active:
+        acked = {k: v for k, v in acked.items() if k in active}
+    items = sorted(acked.values(), key=lambda x: str(x["id"]))
+    _write_alerts_state(digest, items)
+    return {"digest": digest, "dismissed": True, "items": items}
+
+
+@app.delete("/api/alerts/ack")
+def reset_alerts_ack():
+    """Вернуть все прочитанные алерты на дашборд."""
+    cleared = len(alerts_acked())
+    _write_alerts_state(alerts_seen(), [])
+    return {"cleared": cleared}
 

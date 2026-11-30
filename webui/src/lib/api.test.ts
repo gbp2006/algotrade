@@ -32,6 +32,18 @@ describe('ApiError', () => {
     expect(rows[0]?.real_price).toBe(12.337);
   });
 
+  it('отмечает алерты прочитанными и возвращает их списком', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true, status: 200, statusText: 'OK',
+      json: async () => ({ items: [{ id: 'acc:1', detail: 'ошибка', at: '2026-11-30T12:00:00' }] }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await api.ackAlerts([{ id: 'acc:1', detail: 'ошибка' }], ['acc:1']);
+    expect(fetchMock).toHaveBeenCalledWith('/api/alerts/ack',
+      expect.objectContaining({ method: 'POST',
+        body: JSON.stringify({ items: [{ id: 'acc:1', detail: 'ошибка' }], active: ['acc:1'] }) }));
+  });
+
   it('оставляет простой текст, если ответ не JSON', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(500, 'Internal Server Error')));
     await expect(get('/api/accounts')).rejects.toMatchObject({

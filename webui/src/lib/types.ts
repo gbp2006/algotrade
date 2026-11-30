@@ -227,6 +227,17 @@ export interface LogItem {
   details?: Record<string, unknown>;
 }
 
+export interface AlertAck {
+  id: string;
+  detail: string;
+  at: string;
+}
+
+export interface AlertAckState {
+  digest?: string;
+  items: AlertAck[];
+}
+
 export interface Health {
   checked?: string;
   problems?: string[];

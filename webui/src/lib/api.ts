@@ -1,5 +1,5 @@
 import type {
-  Analytics, CashFlowRow, EquityResponse, Health,
+  AlertAckState, Analytics, CashFlowRow, EquityResponse, Health,
   InstanceEvent, LibraryBundle, LibraryImportResult, LogItem, ParamVersion, Robot,
   RobotTemplate, RuntimeState, Spec, TradeExecution,
 } from './types';
@@ -95,6 +95,10 @@ export const api = {
     post<Robot>(`/api/instances/${encodeURIComponent(iid)}/versions/${version}/restore`, {}),
   logs: (limit = 100) => get<{ items: LogItem[] }>(`/api/logs?limit=${limit}`),
   health: () => get<Health>('/api/health'),
+  alertAcks: () => get<AlertAckState>('/api/alerts/ack'),
+  ackAlerts: (items: { id: string; detail: string }[], active: string[]) =>
+    post<AlertAckState>('/api/alerts/ack', { items, active }),
+  resetAlertAcks: () => del<{ cleared: number }>('/api/alerts/ack'),
   journal: (limit = 100) => get<Record<string, unknown>[]>(`/api/journal?limit=${limit}`),
   tradeExecutions: (limit = 50) => get<TradeExecution[]>(
     `/api/trades/executions?limit=${limit}`),
@@ -204,6 +208,7 @@ export const keys = {
   library: ['library'] as const,
   logs: ['logs'] as const,
   health: ['health'] as const,
+  alertsAck: ['alerts-ack'] as const,
   schedulerRuns: ['scheduler-runs'] as const,
   journal: ['journal'] as const,
   executions: ['executions'] as const,

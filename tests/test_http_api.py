@@ -206,6 +206,29 @@ class TestHTTPApi(unittest.TestCase):
         (Path(self.tmp.name) / "alerts_seen.json").write_text("{bad", encoding="utf-8")
         self.assertEqual(web_app.alerts_seen(), "")
 
+    def test_dashboard_alert_acks_are_shared_and_pruned(self):
+        status, data = request(web_app.app, "GET", "/api/alerts/ack")
+        self.assertEqual(status, 200)
+        self.assertEqual(data["items"], [])
+        status, saved = request(web_app.app, "POST", "/api/alerts/ack", {
+            "items": [{"id": "acc:1", "detail": "FinamError"}],
+            "active": ["acc:1", "acc:2"]})
+        self.assertEqual(status, 200)
+        self.assertEqual(saved["items"][0]["id"], "acc:1")
+        status, data = request(web_app.app, "GET", "/api/alerts/ack")
+        self.assertEqual(data["items"][0]["detail"], "FinamError")
+        # сняли с активных — прочитанное исчезает; новый алерт сохраняется
+        status, _ = request(web_app.app, "POST", "/api/alerts/ack", {
+            "items": [{"id": "acc:2", "detail": "другая ошибка"}],
+            "active": ["acc:2"]})
+        status, data = request(web_app.app, "GET", "/api/alerts/ack")
+        self.assertEqual([x["id"] for x in data["items"]], ["acc:2"])
+        status, cleared = request(web_app.app, "DELETE", "/api/alerts/ack")
+        self.assertEqual(status, 200)
+        self.assertEqual(cleared["cleared"], 1)
+        status, data = request(web_app.app, "GET", "/api/alerts/ack")
+        self.assertEqual(data["items"], [])
+
     def test_digest_is_stable_and_text_sensitive(self):
         a = web_app.alerts_digest({"problems": ["p"], "warnings": ["w"]})
         b = web_app.alerts_digest({"warnings": ["w"], "problems": ["p"]})

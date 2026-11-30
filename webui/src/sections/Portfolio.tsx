@@ -5,7 +5,8 @@ import { api, keys } from '../lib/api';
 import { money, percent, signed, time } from '../lib/format';
 import { fundActionText } from '../lib/resultText';
 import {
-  allocationRows, fundedSummary, portfolioAlerts, positionRows, recentTrades,
+  allocationRows, fundedSummary, isAlertAcked, portfolioAlerts, positionRows,
+  recentTrades,
 } from '../lib/portfolioView';
 import type { PositionRow } from '../lib/portfolioView';
 import { useUi } from '../store/ui';
@@ -27,6 +28,7 @@ export function Portfolio() {
   const accountId = useUi((s) => s.accountId);
   const [chartMode, setChartMode] = useState<'money' | 'percent'>('money');
   const [fundNotice, setFundNotice] = useState('');
+  const [alertNotice, setAlertNotice] = useState('');
   const queryClient = useQueryClient();
 
   const analytics = useQuery({ queryKey: keys.analytics, queryFn: api.analytics, refetchInterval: 30_000 });
@@ -43,15 +45,23 @@ export function Portfolio() {
     queryFn: () => api.tradeExecutions(30), refetchInterval: 60_000 });
   const logs = useQuery({ queryKey: keys.logs,
     queryFn: () => api.logs(100), refetchInterval: 60_000 });
+  const acks = useQuery({ queryKey: keys.alertsAck,
+    queryFn: api.alertAcks, refetchInterval: 60_000 });
 
   const data = analytics.data;
   const metrics = data?.portfolio?.metrics;
   const summary = useMemo(
     () => fundedSummary(data, robots.data ?? []), [data, robots.data]);
-  const alerts = useMemo(() => portfolioAlerts({
+  const allAlerts = useMemo(() => portfolioAlerts({
     health: health.data, runs: runs.data, journal: journal.data,
     analytics: data, robots: robots.data ?? [], logs: logs.data?.items,
   }), [health.data, runs.data, journal.data, data, robots.data, logs.data]);
+  const ackItems = acks.data?.items ?? [];
+  const unread = useMemo(
+    () => allAlerts.filter((a) => !isAlertAcked(a, ackItems)),
+    [allAlerts, ackItems]);
+  const alerts = unread.slice(0, 12);
+  const hidden = allAlerts.length - unread.length;
   const trades = useMemo(() => recentTrades(journal.data), [journal.data]);
   const positions = useMemo(() => positionRows(data), [data]);
   const allocation = useMemo(() => allocationRows(data), [data]);
@@ -68,6 +78,24 @@ export function Portfolio() {
       void queryClient.invalidateQueries();
     },
     onError: (error) => setFundNotice(`Ребаланс фонда: ${error.message}`),
+  });
+
+  const ackMutation = useMutation({
+    mutationFn: (items: { id: string; detail: string }[]) =>
+      api.ackAlerts(items, allAlerts.map((a) => a.id)),
+    onSuccess: () => {
+      setAlertNotice('');
+      void queryClient.invalidateQueries({ queryKey: keys.alertsAck });
+    },
+    onError: (error) => setAlertNotice(`Прочитано: ${error.message}`),
+  });
+  const resetAcks = useMutation({
+    mutationFn: api.resetAlertAcks,
+    onSuccess: () => {
+      setAlertNotice('');
+      void queryClient.invalidateQueries({ queryKey: keys.alertsAck });
+    },
+    onError: (error) => setAlertNotice(`Возврат алертов: ${error.message}`),
   });
 
   if (analytics.isLoading) return <Loading />;
@@ -100,11 +128,28 @@ export function Portfolio() {
         <Kpi label="PnL позиций" value={`${signed(summary.pnl)} ₽`} />
         <Kpi label="Работают роботы" value={String(summary.active)} />
         <Kpi label="Счета без средств" value={String(summary.unfunded)} />
-        <Kpi label="Алерты" value={String(alerts.length)} />
+        <Kpi label="Алерты" value={hidden ? `${unread.length} (+${hidden} прочитано)` : String(unread.length)} />
       </div>
       <Tabs tabs={tabs} value={tab} onChange={setTab}>
         <TabPanel value="summary">
-          <Card title="Предупреждения и ошибки">
+          <Card title="Предупреждения и ошибки" action={
+            <div className="flex items-center gap-2">
+              {hidden > 0 && <span className="text-[11px] text-muted">Скрыто прочитанных: {hidden}</span>}
+              {unread.length > 0 && (
+                <button className="btn text-[11px]" disabled={ackMutation.isPending}
+                  onClick={() => ackMutation.mutate(unread.map((a) => ({ id: a.id, detail: a.detail })))}>
+                  Прочитать все
+                </button>
+              )}
+              {ackItems.length > 0 && (
+                <button className="btn text-[11px]" disabled={resetAcks.isPending}
+                  onClick={() => resetAcks.mutate()}>
+                  Вернуть все
+                </button>
+              )}
+            </div>
+          }>
+            {alertNotice && <div className="mb-2 text-[11px] text-loss">{alertNotice}</div>}
             {alerts.length ? (
               <div className="grid gap-2">
                 {alerts.map((a) => (
@@ -115,7 +160,13 @@ export function Portfolio() {
                         {a.severity === 'critical' ? 'КРИТИЧНО' :
                           a.severity === 'warning' ? 'ВНИМАНИЕ' : 'ИНФО'}
                       </span>
-                      <span className="text-muted">{a.title}</span>
+                      <span className="flex items-center gap-2">
+                        <span className="text-muted">{a.title}</span>
+                        <button className="btn text-[10px]" disabled={ackMutation.isPending}
+                          onClick={() => ackMutation.mutate([{ id: a.id, detail: a.detail }])}>
+                          Прочитано
+                        </button>
+                      </span>
                     </div>
                     <div className="mt-1 text-xs">{a.detail}</div>
                   </div>

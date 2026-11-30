@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Analytics, Robot } from './types';
 import {
-  allocationRows, fundedSummary, portfolioAlerts, positionRows, recentTrades,
+  allocationRows, fundedSummary, isAlertAcked, portfolioAlerts, positionRows,
+  recentTrades,
 } from './portfolioView';
 
 const analytics = {
@@ -71,5 +72,15 @@ describe('portfolioView', () => {
     expect(titles).toContain('Заявка rejected');
     expect(titles.some((t) => t.includes('Робот на паузе'))).toBe(true);
     expect(titles.some((t) => t.includes('Отказ прогона'))).toBe(true);
+  });
+
+  it('hides an acknowledged alert until its text changes', () => {
+    const alert = { id: 'acc:1', severity: 'warning' as const,
+      title: 'Счёт', detail: 'Брокер недоступен' };
+    const acks = [{ id: 'acc:1', detail: 'Брокер недоступен',
+      at: '2026-11-30T12:00:00' }];
+    expect(isAlertAcked(alert, acks)).toBe(true);
+    expect(isAlertAcked({ ...alert, detail: 'другая ошибка' }, acks)).toBe(false);
+    expect(isAlertAcked({ ...alert, id: 'acc:2' }, acks)).toBe(false);
   });
 });

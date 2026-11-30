@@ -1,7 +1,7 @@
 // Чистые расчёты для «Портфель и обзор». Только живые счета и боевой журнал:
 // бумажный контур убран 29.11, поэтому virtual/TEST в расчётах не участвуют.
 
-import type { Analytics, Health, LogItem, Robot } from './types';
+import type { AlertAck, Analytics, Health, LogItem, Robot } from './types';
 
 export interface PositionRow {
   symbol: string;
@@ -139,5 +139,11 @@ export function portfolioAlerts(input: {
     add({ id: `robot:${robot.id}`, severity: 'info', title: `Робот на паузе: ${robot.id}`,
       detail: str(robot.note || robot.status) });
   }
-  return out.slice(0, 12);
+  return out;
+}
+
+/** Прочитанный алерт скрываем, только если текст не изменился с момента прочтения. */
+export function isAlertAcked(alert: PortfolioAlert, acks: AlertAck[]): boolean {
+  const hit = acks.find((a) => a.id === alert.id);
+  return !!hit && hit.detail === alert.detail;
 }
