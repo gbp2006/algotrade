@@ -28,8 +28,8 @@ function barTime(label: string): UTCTimestamp {
     hour ?? 0, minute ?? 0) / 1000) as UTCTimestamp;
 }
 
-function Candles({ bars, markers }: {
-  bars: Bar[]; markers: SeriesMarker<UTCTimestamp>[];
+function Candles({ bars, markers, onSelect }: {
+  bars: Bar[]; markers: SeriesMarker<UTCTimestamp>[]; onSelect: (time: UTCTimestamp | null) => void;
 }) {
   const host = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -51,11 +51,12 @@ function Candles({ bars, markers }: {
     }));
     candles.setData(data);
     candles.setMarkers(markers);
+    chart.subscribeClick(({ time }) => onSelect(typeof time === 'number' ? time : null));
     chart.timeScale().fitContent();
     const observer = new ResizeObserver(() => chart.resize(node.clientWidth, 460));
     observer.observe(node);
     return () => { observer.disconnect(); chart.remove(); };
-  }, [bars, markers]);
+  }, [bars, markers, onSelect]);
   return <div ref={host} className="w-full overflow-hidden rounded-lg border border-line" />;
 }
 
@@ -77,6 +78,8 @@ export function Charts() {
   const [symbol, setSymbol] = useState('');
   const [endDate, setEndDate] = useState('');
   const [days, setDays] = useState(2);
+  const [selectedBar, setSelectedBar] = useState<UTCTimestamp | null>(null);
+  useEffect(() => setSelectedBar(null), [symbol, tf, days, endDate]);
   const allowedDays = chartDays[tf] ?? [2];
   const windowDays = Math.min(days, Math.max(...allowedDays));
   const instruments = useQuery({
@@ -119,6 +122,16 @@ export function Charts() {
     queryKey: ['trading-status'], queryFn: api.tradingStatus, refetchInterval: 30_000,
   });
   const last = candles.data?.at(-1);
+  const displayedFills = useMemo(() => {
+    if (!symbol || !candles.data || !layers.trades) return [];
+    const labels = new Map(candles.data.map(([label]) => [barTime(label), label]));
+    const available = new Set(labels.keys());
+    return (fills.data ?? []).flatMap((fill) => {
+      if (fill.symbol !== symbol || !fill.trade_id) return [];
+      const time = executionBarTime(fill.ts, tf, available);
+      return time === null ? [] : [{ fill, time, label: labels.get(time) }];
+    });
+  }, [symbol, tf, candles.data, layers.trades, fills.data]);
 
   const markers = useMemo<SeriesMarker<UTCTimestamp>[]>(() => {
     if (!candles.data) return [];
@@ -140,17 +153,28 @@ export function Charts() {
       const bar = candles.data?.find((item) => item[0].startsWith(prefix));
       return bar ? barTime(bar[0]) : null;
     };
-    if (layers.trades) {
-      for (const row of symbol ? (fills.data ?? []).filter((fill) => fill.symbol === symbol) : journalRows) {
-        const time = symbol ? executionBarTime(String(row.ts ?? ''), tf, available)
-          : firstBarTime(String(row.ts ?? ''));
+    if (symbol) {
+      const sidesByBar = new Map<UTCTimestamp, Set<string>>();
+      for (const { fill, time } of displayedFills) {
+        const sides = sidesByBar.get(time) ?? new Set<string>();
+        sides.add(fill.side);
+        sidesByBar.set(time, sides);
+      }
+      for (const [time, sides] of sidesByBar) {
+        for (const side of sides) {
+          const buy = side === 'buy';
+          result.push({ time, position: buy ? 'belowBar' : 'aboveBar',
+            shape: buy ? 'arrowUp' : 'arrowDown', color: buy ? '#35d399' : '#ff6373' });
+        }
+      }
+    } else if (layers.trades) {
+      for (const row of journalRows) {
+        const time = firstBarTime(String(row.ts ?? ''));
         if (time === null) continue;
-        const price = symbol && typeof row.real_price === 'number' && row.real_price > 0
-          ? ` · ${row.real_price}` : '';
         result.push({
           time, position: 'belowBar', shape: 'circle',
           color: String(row.side ?? '') === 'buy' ? '#35d399' : '#ff6373',
-          text: `${String(row.side ?? '')} ${String(row.qty ?? '')}${price}`,
+          text: `${String(row.side ?? '')} ${String(row.qty ?? '')}`,
         });
       }
     }
@@ -175,7 +199,9 @@ export function Charts() {
       }
     }
     return result.sort((left, right) => left.time - right.time);
-  }, [candles.data, journal.data, fills.data, robot?.id, flows.data, orderRows, layers, symbol, tf]);
+  }, [candles.data, journal.data, displayedFills, robot?.id, flows.data, orderRows, layers, symbol, tf]);
+  const detailFills = selectedBar === null
+    ? displayedFills.slice(0, 10) : displayedFills.filter(({ time }) => time === selectedBar);
 
   const exposure = useMemo(() => {
     const groups = new Map<string, { count: number; lots: number; names: string[] }>();
@@ -264,7 +290,7 @@ export function Charts() {
             <TabPanel value="market-instruments"><MarketInstruments /></TabPanel>
             <TabPanel value="candles">
               {symbol && layers.trades && fills.error && <ErrorBox error={fills.error} />}
-              {candles.data?.length ? <Candles bars={candles.data} markers={markers} />
+              {candles.data?.length ? <Candles bars={candles.data} markers={markers} onSelect={setSelectedBar} />
                 : !candles.isLoading && <div className="empty">Нет свечей за выбранный период</div>}
             </TabPanel>
             <TabPanel value="orders">
@@ -312,7 +338,26 @@ export function Charts() {
             </TabPanel>
           </Tabs>
         </div>
-        <Card title="Роботы инструмента">
+        {symbol && tab === 'candles' ? <Card title="Исполнения на графике"
+          action={selectedBar !== null && <button className="btn" onClick={() => setSelectedBar(null)}>Последние</button>}>
+          <p className="mb-3 text-xs text-muted">Нажмите на свечу, чтобы увидеть её сделки.</p>
+          <div className="grid max-h-96 gap-2 overflow-auto">
+            {!layers.trades && <div className="empty">Слой сделок выключен</div>}
+            {layers.trades && !fills.isLoading && !fills.error && !detailFills.length &&
+              <div className="empty">{selectedBar === null ? 'На графике нет исполнений' : 'На этой свече нет исполнений'}</div>}
+            {detailFills.map(({ fill, label }) => (
+              <div key={fill.id} className="rounded-lg border border-line p-2 text-xs">
+                <div className="flex flex-wrap justify-between gap-2">
+                  <b className={fill.side === 'buy' ? 'text-profit' : 'text-loss'}>
+                    {fill.side === 'buy' ? 'Покупка' : fill.side === 'sell' ? 'Продажа' : fill.side}
+                  </b>
+                  <span className="num">{fill.qty} шт. · {fill.real_price > 0 ? fill.real_price : 'цена —'}</span>
+                </div>
+                <div className="mt-1 break-words text-muted">{label} МСК · {fill.config || fill.account}</div>
+              </div>
+            ))}
+          </div>
+        </Card> : <Card title="Роботы инструмента">
           {exposure.some((row) => row.count > 1) && (
             <div className="mb-3 rounded-lg border border-warn p-2 text-[11px] text-warn">
               Невидимая корреляция: несколько роботов на одном инструменте.{' '}
@@ -333,7 +378,7 @@ export function Charts() {
               </div>
             ))}
           </div>
-        </Card>
+        </Card>}
       </div>
     </div>
   );
