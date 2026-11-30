@@ -420,12 +420,10 @@ def main(argv: list[str] | None = None) -> int:
                             # price_for() ждёт PricingMode — приводим явно.
                             pricing = parse_pricing(
                                 str(next(iter(plan["pricings"]))), sym)
-                            quote = None
-                            if pricing.value != "signal":
-                                quote = broker.quote(sym)
-                                age = quote_age_sec(quote)
-                                if age is None or age > settings.max_quote_age_sec:
-                                    status, reason = "rejected", "котировка устарела"
+                            quote = broker.quote(sym)
+                            age = quote_age_sec(quote)
+                            if age is None or age > settings.max_quote_age_sec:
+                                status, reason = "rejected", "котировка устарела"
                             if not status:
                                 price, order_type, note = price_for(
                                     pricing, plan["price"], side, quote, tick_for(sym))

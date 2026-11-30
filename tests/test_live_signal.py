@@ -93,11 +93,15 @@ class TestLiveSignal(unittest.TestCase):
             broker = FakeBroker(rising_bars())
             with mock.patch.object(sig.market, "init_db"), \
                  mock.patch.object(sig.market, "upsert"):
-                sig.collect(store, settings, date(2026, 11, 27), broker)
-                _, _, second = sig.collect(store, settings,
-                                           date(2026, 11, 27), broker)
+                first_plans, _, _ = sig.collect(store, settings, date(2026, 11, 27), broker)
+                second_plans, _, second = sig.collect(store, settings,
+                                                       date(2026, 11, 27), broker)
             self.assertEqual(second, [])
-            self.assertEqual(len(store.list_decisions("live-1")), 1)
+            rows = store.list_decisions("live-1")
+            self.assertEqual(len(rows), 1)
+            for plans in (first_plans, second_plans):
+                self.assertEqual(next(iter(plans.values()))["CNYRUBF@RTSX"]
+                                 ["signal_ids"]["live-1"], rows[0]["signal_id"])
 
 
     def test_fund_robot_does_not_fetch_bars(self):

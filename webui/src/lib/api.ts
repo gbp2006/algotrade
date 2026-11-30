@@ -193,7 +193,7 @@ export const api = {
   setServiceKey: (secret: string) =>
     post<Record<string, unknown>>('/api/service-key', { secret }),
   archive: () => get<Record<string, unknown>[]>('/api/archive'),
-  journalBackup: () => post<Record<string, unknown>>('/api/journal/backup', {}),
+  journalBackup: () => post<{ ok: boolean; backup: string }>('/api/journal/backup', {}),
 };
 
 export const keys = {

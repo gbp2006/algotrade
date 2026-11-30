@@ -32,6 +32,17 @@ describe('ApiError', () => {
     expect(rows[0]?.real_price).toBe(12.337);
   });
 
+  it('запрашивает копию журнала и возвращает её путь', async () => {
+    const backup = { ok: true, backup: 'results/backup/trades.db' };
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true, status: 200, json: async () => backup,
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await expect(api.journalBackup()).resolves.toEqual(backup);
+    expect(fetchMock).toHaveBeenCalledWith('/api/journal/backup',
+      expect.objectContaining({ method: 'POST' }));
+  });
+
   it('отмечает алерты прочитанными и возвращает их списком', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true, status: 200, statusText: 'OK',

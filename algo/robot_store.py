@@ -848,16 +848,16 @@ class RobotStore:
                      signal_id: str = "", client_id: str = "",
                      params_version: int | None = None,
                      inputs: dict | None = None,
-                     status: str = "noop", reason: str = "") -> bool:
-        """Персональный журнал сигналов робота; повтор не создаёт строку.
+                     status: str = "noop", reason: str = "") -> tuple[str, bool]:
+        """Вернуть сохранённый ID решения и признак появления новой строки.
 
         `signal_id` — стабильный ключ решения, по которому раннер потом
         привязывает `client_id` и итоговый статус (ADR 30.11).
         """
         inputs_json = json.dumps(inputs or {}, ensure_ascii=False, sort_keys=True)
+        key = (iid, str(day), str(ts)[:19], int(signal))
         with self._conn() as c:
-            before = c.total_changes
-            c.execute(
+            inserted = c.execute(
                 "INSERT OR IGNORE INTO robot_decisions "
                 "(instance_id, day, ts, symbol, signal, price, detail, created_at, "
                 "signal_id, client_id, params_version, inputs_json, status, reason) "
@@ -865,7 +865,20 @@ class RobotStore:
                 (iid, str(day), str(ts)[:19], symbol, int(signal), float(price),
                  detail[:300], _now(), str(signal_id), str(client_id),
                  params_version, inputs_json, str(status)[:40], str(reason)[:200]))
-            return c.total_changes > before
+            if inserted.rowcount:
+                return str(signal_id), True
+            if signal_id:
+                # Дать старым строкам без ID возможность принять связь с заявкой.
+                c.execute(
+                    "UPDATE robot_decisions SET signal_id=? "
+                    "WHERE instance_id=? AND day=? AND ts=? AND signal=? AND signal_id=''",
+                    (str(signal_id), *key),
+                )
+            row = c.execute(
+                "SELECT signal_id FROM robot_decisions "
+                "WHERE instance_id=? AND day=? AND ts=? AND signal=?", key,
+            ).fetchone()
+            return row["signal_id"], False
 
     def link_decision(self, signal_id: str, client_id: str = "",
                       status: str = "", reason: str = "") -> bool:
@@ -875,8 +888,9 @@ class RobotStore:
         with self._conn() as c:
             cur = c.execute(
                 "UPDATE robot_decisions SET client_id=?, status=?, reason=? "
-                "WHERE signal_id=?",
-                (str(client_id), str(status)[:40], str(reason)[:200], str(signal_id)))
+                "WHERE signal_id=? AND (client_id='' OR (?<>'' AND ?<>'duplicate'))",
+                (str(client_id), str(status)[:40], str(reason)[:200], str(signal_id),
+                 str(client_id), status))
             return cur.rowcount > 0
 
     def list_decisions(self, iid: str, limit: int = 100) -> list[dict]:

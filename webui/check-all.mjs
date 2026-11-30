@@ -28,18 +28,22 @@ const REQUIRED = [
   ['Сводка и кривая капитала', 'Предупреждения и ошибки', 'Позиции', 'Аллокация',
     'Метрики и статистика'],
   ['Свечи и индикаторы', 'Сделки роботов (журнал заявок)', 'Заявки брокера', 'Денежные потоки',
-    'Роботов в реальной торговле', 'Сделок в журнале'],
+    'Роботов в бою', 'Сделок в журнале'],
   ['Описания алгоритмов', 'Шаблоны роботов', 'Дублировать в шаблон',
     'Экспорт JSON', 'Импорт JSON'],
   ['Мои роботы', 'Расписание', 'Дневник', 'Переименовать',
     'Работают на счетах'],
   ['Счета', 'Брокеры и коннекторы', 'Операции', 'Работают роботы',
-    'Портфель против депозита', 'Депозит брокера'],
-  ['Сделки и заявки', 'Операции по счетам', 'История пересчёта лотности'],
+    'Портфель против депозита', 'Депозит брокера', 'Опросить счета'],
+  ['Сделки и заявки', 'Операции по счетам', 'История пересчёта лотности',
+    'Создать копию журнала'],
   ['Все логи', 'Заявки и сделки', 'Роботы', 'Планировщик', 'Отказы прогона', 'Здоровье и API'],
 ];
-// Только безопасные действия: не трогаем ARM, STOP, удаление и реальные заявки.
-const SAFE_CLICKS = ['Опросить счета', 'Проверить'];
+const historyPanels = [
+  'Журнал сделок и заявок',
+  'Пополнения, снятия и дивиденды',
+  'Пересчёт лотности после операций',
+];
 
 // Панель теперь закрыта паролем: получаем сессию и кладём cookie в браузер.
 if (uiUser && uiPassword) {
@@ -65,24 +69,23 @@ for (let i = 0; i < 7; i += 1) {
   await page.evaluate((index) => {
     (document.querySelectorAll('aside button')[index] ?? document.querySelector('aside button'))?.click();
   }, i);
-  await new Promise((r) => setTimeout(r, 1800));
-  const tabCount = await page.evaluate(() => document.querySelectorAll('button[role="tab"]').length);
+  await page.waitForFunction((label) => [...document.querySelectorAll('button[role="tab"]')]
+    .some((item) => item.textContent?.trim() === label), { timeout: 15000 }, REQUIRED[i][0]);
+  const tabCount = await page.$$eval('button[role="tab"]', (tabs) => tabs.length);
   let seen = '';
   // Radix Tabs реагирует на клик мышью; DOM click() не переключает панель,
   // поэтому проверяем реальное содержимое каждой вкладки, а не одни подписи.
   for (let j = 0; j < tabCount; j += 1) {
     const tab = (await page.$$('button[role="tab"]'))[j];
     if (tab) await tab.click();
-    await new Promise((r) => setTimeout(r, 500));
+    if (i === 5) {
+      await page.waitForFunction((title) => document
+        .querySelector('[role="tabpanel"][data-state="active"]')?.textContent.includes(title),
+      { timeout: 15000 }, historyPanels[j]);
+    } else {
+      await new Promise((r) => setTimeout(r, 500));
+    }
     seen += await page.evaluate(() => document.body.innerText || '');
-  }
-  for (const label of SAFE_CLICKS) {
-    await page.evaluate((text) => {
-      const button = [...document.querySelectorAll('button')]
-        .find((item) => item.textContent?.trim() === text);
-      button?.click();
-    }, label);
-    await new Promise((r) => setTimeout(r, 250));
   }
   // Заголовки таблиц выводятся через CSS в верхнем регистре — сравниваем без регистра.
   const seenLower = seen.toLowerCase();
@@ -150,6 +153,32 @@ const checkDialog = async (p, openText, marker, closeText) => {
   await new Promise((r) => setTimeout(r, 400));
   if (await p.$('[role="dialog"]')) problems.push(`диалог «${openText}» не закрылся`);
 };
+
+// Проверяем кнопку и результат без создания файла на WSL.
+await page.goto(`${base}/history`, { waitUntil: 'domcontentloaded' });
+await page.waitForFunction(() => [...document.querySelectorAll('[role="tab"]')]
+  .some((item) => item.textContent?.trim() === 'Сделки и заявки'), { timeout: 15000 });
+await clickButton(page, 'Сделки и заявки');
+const onBackupRequest = (req) => {
+  if (req.method() === 'POST' && new URL(req.url()).pathname === '/api/journal/backup') {
+    return req.respond({ status: 200, contentType: 'application/json',
+      body: '{"ok":true,"backup":"results/backup/check-trades.db"}' });
+  }
+  return req.continue();
+};
+await page.setRequestInterception(true);
+page.on('request', onBackupRequest);
+try {
+  if (!await clickButton(page, 'Создать копию журнала')) {
+    problems.push('журнал: нет кнопки создания копии');
+  } else {
+    await page.waitForFunction(() => document.querySelector('[role="status"]')
+      ?.textContent.includes('results/backup/check-trades.db'), { timeout: 15000 });
+  }
+} finally {
+  page.off('request', onBackupRequest);
+  await page.setRequestInterception(false);
+}
 
 // Вкладка «Счета» сохраняется в localStorage — после обхода разделов и
 // обхода разделов страница может открыться не на списке счетов.

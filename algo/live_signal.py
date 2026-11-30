@@ -98,17 +98,17 @@ def collect(store: RobotStore, settings: LiveSettings, day: dt.date,
             continue
 
         when = dec.ts.strftime("%H:%M")
-        signal_id = uuid.uuid4().hex
+        signal_id, inserted = store.add_decision(
+            iid, day, when, symbol, dec.target, dec.price, dec.detail,
+            signal_id=uuid.uuid4().hex, params_version=inst.get("version"),
+            inputs=dict(dec.inputs or {}), status="noop",
+        )
         row = {"instance_id": iid, "day": str(day), "ts": when,
                "symbol": symbol, "signal": int(dec.target),
                "price": float(dec.price), "detail": dec.detail,
                "signal_id": signal_id, "params_version": inst.get("version"),
                "inputs": dict(dec.inputs or {}), "status": "noop"}
-        if store.add_decision(
-            iid, day, when, symbol, dec.target, dec.price, dec.detail,
-            signal_id=signal_id, params_version=inst.get("version"),
-            inputs=dict(dec.inputs or {}), status="noop",
-        ):
+        if inserted:
             recorded.append(row)
 
         plan = plans.setdefault((rs.account, rs.key_ref), {}).setdefault(symbol, {

@@ -111,21 +111,34 @@ class TestRobotStoreStorage(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             store = RobotStore(Path(tmp) / "robots.db")
             store.init_db()
-            ok = store.add_decision(
+            signal_id, inserted = store.add_decision(
                 "r-1", "2026-11-30", "13:50", "CNYRUBF@RTSX", 1, 12.345,
                 "close 12.345 vs MA3 12.3360", signal_id="sig-1",
                 params_version=4, inputs={"ma": 12.336, "close": 12.345},
                 status="noop")
-            self.assertTrue(ok)
+            self.assertTrue(inserted)
+            self.assertEqual(signal_id, "sig-1")
             self.assertFalse(store.link_decision("", "cid-1", "sent"))
             self.assertTrue(store.link_decision(
                 "sig-1", "cid-1", "sent", "заявка отправлена"))
+            self.assertFalse(store.link_decision("sig-1", "", "noop"))
+            self.assertFalse(store.link_decision("sig-1", "", "skipped"))
+            self.assertFalse(store.link_decision("sig-1", "cid-1", "duplicate"))
             row = store.list_decisions("r-1")[0]
             self.assertEqual(row["signal_id"], "sig-1")
             self.assertEqual(row["client_id"], "cid-1")
             self.assertEqual(row["status"], "sent")
             self.assertEqual(row["params_version"], 4)
             self.assertIn("ma", row["inputs_json"])
+
+    def test_legacy_decision_gets_signal_id_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = RobotStore(Path(tmp) / "robots.db")
+            store.init_db()
+            args = ("r-1", "2026-11-30", "13:50", "CNYRUBF@RTSX", 1, 12.345)
+            self.assertEqual(store.add_decision(*args), ("", True))
+            self.assertEqual(store.add_decision(*args, signal_id="sig-1"), ("sig-1", False))
+            self.assertEqual(store.add_decision(*args, signal_id="sig-2"), ("sig-1", False))
 
 
 if __name__ == "__main__":

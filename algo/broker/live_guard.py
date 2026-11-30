@@ -106,8 +106,7 @@ def price_for(mode: PricingMode, signal_price: float, side: str,
     """Цена, тип заявки и пояснение для журнала.
 
     При `market` возвращённая цена — справочная (для проверки номинала).
-    Вызывающий обязан проверить свежесть quote для MARKETABLE/MARKET и
-    при необходимости отказаться от заявки.
+    Свежесть котировки проверяет вызывающий код перед отправкой заявки.
     """
     buy = side.lower() in ("buy", "long", "1")
     if mode is PricingMode.MARKET:

@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import ExitStack
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
@@ -26,12 +27,19 @@ _spec.loader.exec_module(mod)
 
 
 class FakeBroker:
+    def __init__(self, quote_age=0):
+        self.quote_age = quote_age
+
     def account(self, account=None):
         return {"equity": 200_000.0, "positions": []}
 
+    def quote(self, symbol):
+        ts = datetime.now(timezone.utc) - timedelta(seconds=self.quote_age)
+        return SimpleNamespace(timestamp=ts.isoformat(), bid=12.40, ask=12.41)
+
 
 class BrokerFactory:
-    """Первый счёт без ключа, второй — доступен."""
+    """Первый счёт без ключа, на третьем котировка устарела."""
 
     @staticmethod
     def service():
@@ -40,7 +48,7 @@ class BrokerFactory:
     def __new__(cls, secret=None, account=None):
         if account == "A1":
             raise RuntimeError("нет ключа")
-        return FakeBroker()
+        return FakeBroker(quote_age=120 if account == "A3" else 0)
 
 
 class FakeGateway:
@@ -52,6 +60,9 @@ class FakeGateway:
     def submit(self, order, account=None, **kw):
         self.seen.append(account or order.account)
         return ex.Result("sent", "", {"order_id": "o-1"}, "cid", "o-1")
+
+    def log_decision(self, order, status, reason):
+        pass
 
 
 class _LiveEventsIsolated:
@@ -67,17 +78,19 @@ class _LiveEventsIsolated:
 
 
 class TestAccountIsolation(_LiveEventsIsolated, unittest.TestCase):
-    def test_bad_key_skips_only_that_account(self):
+    def test_bad_key_and_stale_signal_quote_skip_only_affected_accounts(self):
         settings = lc.parse_settings({
             "defaults": {"pricing": "signal"},
-            "accounts": {"A1": {}, "A2": {}},
-            "robots": {"r1": {"account": "A1"}, "r2": {"account": "A2"}},
+            "accounts": {"A1": {}, "A2": {}, "A3": {}},
+            "robots": {"r1": {"account": "A1"}, "r2": {"account": "A2"},
+                       "r3": {"account": "A3"}},
         })
         plan = {"target": 1, "price": 12.29, "robots": ["r1"],
                 "pricings": {"signal"}, "expiry": True,
                 "exposures": [2.0], "when": "13:50"}
         plans = {("A1", ""): {"CNYRUBF@RTSX": dict(plan, robots=["r1"])},
-                 ("A2", ""): {"CNYRUBF@RTSX": dict(plan, robots=["r2"])}}
+                 ("A2", ""): {"CNYRUBF@RTSX": dict(plan, robots=["r2"])},
+                 ("A3", ""): {"CNYRUBF@RTSX": dict(plan, robots=["r3"])}}
         FakeGateway.seen = []
         sync = mock.Mock(return_value={"added": 0, "enriched": 0})
 
@@ -108,8 +121,9 @@ class TestAccountIsolation(_LiveEventsIsolated, unittest.TestCase):
             data = json.loads(summary.read_text(encoding="utf-8"))
 
         self.assertEqual(rc, 0)
-        self.assertEqual(FakeGateway.seen, ["A2"])  # первый счёт пропущен
+        self.assertEqual(FakeGateway.seen, ["A2"])
         self.assertTrue(any("ключ счёта недоступен" in n for n in data["notes"]))
+        self.assertIn("A3/CNYRUBF@RTSX: котировка устарела", data["notes"])
         self.assertEqual(sync.call_args.kwargs, {})  # без несуществующего csv_path
 
     def test_uncertain_pauses_only_its_account(self):
@@ -171,13 +185,13 @@ class TestAccountIsolation(_LiveEventsIsolated, unittest.TestCase):
         plans = {("A2", ""): {sym: dict(plan)}}
         state = {"pos": {}}
 
-        class FillBroker:
+        class FillBroker(FakeBroker):
             @staticmethod
             def service():
                 return object()
 
             def __init__(self, secret=None, account=None):
-                pass
+                super().__init__()
 
             def place_limit(self, symbol, side, qty, price, account, client_id):
                 return {"order_id": f"o-{client_id[:6]}"}

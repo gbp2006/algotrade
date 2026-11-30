@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { useMemo, useState } from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { api, keys } from '../lib/api';
@@ -22,6 +22,7 @@ export function History() {
   const setTab = useUi((s) => s.setTab);
   const journal = useQuery({ queryKey: keys.journal, queryFn: () => api.journal(200), refetchInterval: 30_000 });
   const flows = useQuery({ queryKey: ['flows-history'], queryFn: () => api.flows(''), refetchInterval: 30_000 });
+  const backup = useMutation({ mutationFn: api.journalBackup });
   const [robotFilter, setRobotFilter] = useState('');
   const [accountFilter, setAccountFilter] = useState('');
   const [dateFilter, setDateFilter] = useState('');
@@ -69,8 +70,17 @@ export function History() {
     <Tabs tabs={tabs} value={tab} onChange={setTab}>
       <TabPanel value="trades">
         <Card title="Журнал сделок и заявок" action={
-          <button type="button" className="btn" onClick={() => downloadCsv('algo-trades.csv', filteredTrades)}>Экспорт CSV</button>
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className="btn" onClick={() => downloadCsv('algo-trades.csv', filteredTrades)}>Экспорт CSV</button>
+            <button type="button" className="btn" onClick={() => backup.mutate()} disabled={backup.isPending}>
+              {backup.isPending ? 'Создаём копию…' : 'Создать копию журнала'}
+            </button>
+          </div>
         }>
+          {backup.isSuccess && <p role="status" className="mb-3 text-xs text-muted">
+            Копия сохранена на сервере: {backup.data.backup}
+          </p>}
+          {backup.isError && <ErrorBox error={backup.error} />}
           <div className="mb-3 flex flex-wrap gap-2">
             <select className="input w-auto" value={robotFilter} onChange={(e) => setRobotFilter(e.target.value)}>
               <option value="">Все роботы</option>
