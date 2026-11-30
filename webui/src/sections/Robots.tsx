@@ -225,7 +225,7 @@ export function Robots() {
         </TabPanel>
 
         <TabPanel value="schedule">
-          <div className="grid gap-3">
+          <div className="grid grid-cols-1 gap-3">
             <Card title="Задачи планировщика" action={<button className="btn" onClick={() => schedulerMut.mutate({ action: 'create' })}>Добавить задачу</button>}>
               {schedulerMut.isError && <ErrorBox error={schedulerMut.error} />}
               <div className="mb-3 grid gap-2 md:grid-cols-4">
@@ -238,11 +238,14 @@ export function Robots() {
               {jobs.isPending ? <Loading /> : (!jobs.isError || jobs.data) && <DataTable
                 data={jobs.data ?? []}
                 columns={[
-                  { header: 'ID', cell: ({ row }) => String(row.original.id ?? '') },
-                  { header: 'Владелец', cell: ({ row }) => String(row.original.owner ?? '') },
-                  { header: 'Команда', cell: ({ row }) => String(row.original.command ?? '') },
+                  { header: 'ID', cell: ({ row }) => <span className="whitespace-normal break-all">{String(row.original.id ?? '')}</span> },
+                  { header: 'Владелец', cell: ({ row }) => <span className="whitespace-normal break-all">{String(row.original.owner ?? '')}</span> },
                   { header: 'Время, МСК', cell: ({ row }) => scheduleTime(row.original) },
                   { header: 'Состояние', cell: ({ row }) => row.original.enabled ? 'Включено' : 'Выключено' },
+                  { header: 'Команда', cell: ({ row }) => <details className="max-w-56">
+                    <summary className="cursor-pointer">Показать</summary>
+                    <code className="whitespace-normal break-all">{String(row.original.command ?? '')}</code>
+                  </details> },
                   { id: 'delete', header: '', cell: ({ row }) => <button className="btn-danger"
                       onClick={() => { if (window.confirm(`Удалить задачу ${String(row.original.id)}?`)) schedulerMut.mutate({ action: 'delete', id: String(row.original.id) }); }}>
                       Удалить</button> },
