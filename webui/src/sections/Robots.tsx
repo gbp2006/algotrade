@@ -7,6 +7,7 @@ import { money, time } from '../lib/format';
 import { robotEquity } from '../lib/robotEquity';
 import { renamePayload, validateRename } from '../lib/renameForm';
 import { accountLabelsForRobot, formatLinks } from '../lib/robotLinks';
+import { visibleRobots } from '../lib/robotVisibility';
 import type { Robot, RuntimeState } from '../lib/types';
 import { useUi } from '../store/ui';
 import {
@@ -133,15 +134,11 @@ export function Robots() {
 
   const runtimeById = new Map<string, RuntimeState>(
     (runtime.data ?? []).map((item) => [item.instance_id, item]));
-  const rows: RobotRow[] = (robots.data ?? [])
-    .filter((robot) => mode === 'ALL' || robot.mode === (mode === 'LIVE' ? 'live' : 'paper'))
-    .map((robot) => ({
-      ...robot,
-      position: runtimeById.get(robot.id)?.position ?? null,
-      equity: robotEquity(robot, runtimeById.get(robot.id), analytics.data),
-    }))
-    // Боевые роботы — наверху: их видно сразу при открытии раздела.
-    .sort((a, b) => (a.mode === b.mode ? 0 : a.mode === 'live' ? -1 : 1));
+  const rows: RobotRow[] = visibleRobots(robots.data, mode).map((robot) => ({
+    ...robot,
+    position: runtimeById.get(robot.id)?.position ?? null,
+    equity: robotEquity(robot, runtimeById.get(robot.id), analytics.data),
+  }));
 
   const columns: ColumnDef<RobotRow, unknown>[] = [
     { accessorFn: (row) => row.note || row.id, header: 'Робот', cell: ({ row }) => <div><b>{row.original.note || row.original.id}</b>

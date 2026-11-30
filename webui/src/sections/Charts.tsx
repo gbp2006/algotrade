@@ -5,6 +5,7 @@ import {
   type UTCTimestamp,
 } from 'lightweight-charts';
 import { api, keys } from '../lib/api';
+import { visibleRobots } from '../lib/robotVisibility';
 import { money } from '../lib/format';
 import { tradeStrip } from '../lib/infoPanels';
 import { useUi } from '../store/ui';
@@ -67,8 +68,7 @@ export function Charts() {
   const [layers, setLayers] = useState({ trades: true, orders: false, flows: false });
   const [selected, setSelected] = useState('');
   const robots = useQuery({ queryKey: ['robots-charts'], queryFn: () => api.robots(), refetchInterval: 30_000 });
-  const visible = (robots.data ?? []).filter((r) =>
-    mode === 'ALL' || r.mode === (mode === 'LIVE' ? 'live' : 'paper'));
+  const visible = visibleRobots(robots.data, mode);
   useEffect(() => {
     if (!visible.some((r) => r.id === selected)) setSelected(visible[0]?.id ?? '');
   }, [robots.data, mode, selected]);
