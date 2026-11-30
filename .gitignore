@@ -20,6 +20,7 @@ results/live.csv
 results/live.lock
 results/live_run.lock
 results/live_run.json
+results/live_events.jsonl
 results/rollover.lock
 results/rollover_run.json
 results/scheduler.log

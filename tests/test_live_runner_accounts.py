@@ -54,7 +54,19 @@ class FakeGateway:
         return ex.Result("sent", "", {"order_id": "o-1"}, "cid", "o-1")
 
 
-class TestAccountIsolation(unittest.TestCase):
+class _LiveEventsIsolated:
+    """Тесты не должны писать событий в боевой journal results/live_events.jsonl."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        patcher = mock.patch.object(
+            mod.live_events, "EVENTS", Path(tmp.name) / "live_events.jsonl")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+
+class TestAccountIsolation(_LiveEventsIsolated, unittest.TestCase):
     def test_bad_key_skips_only_that_account(self):
         settings = lc.parse_settings({
             "defaults": {"pricing": "signal"},
@@ -249,7 +261,7 @@ class TestAccountIsolation(unittest.TestCase):
             "sig-1", "", "skipped", mock.ANY)
 
 
-class TestPerInstanceRun(unittest.TestCase):
+class TestPerInstanceRun(_LiveEventsIsolated, unittest.TestCase):
     """Одно задание планировщика = один робот, общая сводка не перетирается."""
 
     def setUp(self):
