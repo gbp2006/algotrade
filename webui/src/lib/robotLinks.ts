@@ -30,3 +30,21 @@ export const formatLinks = (names: string[], max = 3): string => {
   const head = names.slice(0, max).join(', ');
   return names.length > max ? `${head} +${names.length - max}` : head;
 };
+
+export function robotAccountGroups<T extends Robot>(rows: T[], accountLabels: ReadonlyMap<string, string>, query: string) {
+  const search = query.trim().toLocaleLowerCase();
+  const matches = rows.filter((robot) => [
+    robotLabel(robot), robot.id, robot.strategy_name, robot.strategy, robot.instrument,
+    robot.account, accountLabels.get(String(robot.account ?? '')),
+  ].some((value) => value?.toLocaleLowerCase().includes(search)));
+  const groups = new Map<string, T[]>();
+  for (const robot of matches) {
+    const id = String(robot.account ?? '');
+    const group = groups.get(id) ?? [];
+    group.push(robot);
+    groups.set(id, group);
+  }
+  const accountGroups = Array.from(groups).sort(([a], [b]) =>
+    Number(!a) - Number(!b) || (accountLabels.get(a) || a).localeCompare(accountLabels.get(b) || b, 'ru'));
+  return { matches, accountGroups, searching: search.length > 0 };
+}

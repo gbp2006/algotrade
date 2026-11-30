@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api, keys } from './lib/api';
 import { hydrate, offline, offlineRead } from './lib/offline';
 import { money } from './lib/format';
+import { connectionStatus } from './lib/connectionStatus';
 import type { Section } from './lib/types';
 import { useUi } from './store/ui';
 import { EntityDetails } from './components/EntityDetails';
@@ -95,11 +96,7 @@ export function App() {
   const ActiveSection = content[ui.section];
   const equity = analytics.data?.real.reduce((sum, item) => sum + (item.equity ?? 0), 0);
   const healthMessages = [...(health.data?.problems ?? []), ...(health.data?.warnings ?? [])];
-  const connection = health.error ? { label: 'Нет связи с панелью', color: 'text-loss' }
-    : !health.data ? { label: 'Проверяем связь', color: 'text-muted' }
-      : health.data.problems?.length ? { label: 'Сбой панели', color: 'text-loss' }
-        : health.data.warnings?.length ? { label: 'Есть предупреждения', color: 'text-warn' }
-          : { label: 'Связь в норме', color: 'text-gain' };
+  const connection = connectionStatus(health.data, health.isError);
   const pathPrefix = /^\/ui(?:\/|$)/.test(window.location.pathname) ? '/ui' : '';
 
   return (

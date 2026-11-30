@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accountLabelsForRobot, activeRobotsForAccount, formatLinks, robotLabel } from './robotLinks';
+import { accountLabelsForRobot, activeRobotsForAccount, formatLinks, robotAccountGroups, robotLabel } from './robotLinks';
 import type { Robot } from './types';
 
 const robot = (id: string, account: string, status = 'active', note = ''): Robot => ({
@@ -22,4 +22,16 @@ describe('связки робот ↔ счёт', () => {
     expect(formatLinks([])).toBe('—');
     expect(formatLinks(['a', 'b', 'c', 'd'])).toBe('a, b, c +1');
   });
+});
+
+it('группирует по идентификатору, помещает непривязанных в конец и ищет по названию счёта', () => {
+  const rows = [robot('r1', ''), robot('r2', '20'), robot('r3', '10'), robot('r4', '10')];
+  const labels = new Map([['10', 'Альфа'], ['20', 'Бета']]);
+  expect(robotAccountGroups(rows, labels, '').accountGroups.map(([id, robots]) =>
+    [id, robots.map((item) => item.id)])).toEqual([
+    ['10', ['r3', 'r4']], ['20', ['r2']], ['', ['r1']],
+  ]);
+  expect(robotAccountGroups(rows, labels, ' АЛЬФА ').matches.map((item) => item.id)).toEqual(['r3', 'r4']);
+  labels.set('20', 'Альфа');
+  expect(robotAccountGroups(rows, labels, 'Альфа').accountGroups).toHaveLength(2);
 });

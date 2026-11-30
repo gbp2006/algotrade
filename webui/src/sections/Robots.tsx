@@ -6,7 +6,7 @@ import { decisionInputs, decisionLabel } from '../lib/decisionView';
 import { money, time } from '../lib/format';
 import { robotEquity } from '../lib/robotEquity';
 import { renamePayload, validateRename } from '../lib/renameForm';
-import { robotLabel } from '../lib/robotLinks';
+import { robotAccountGroups, robotLabel } from '../lib/robotLinks';
 import { visibleRobots } from '../lib/robotVisibility';
 import { scheduleRunStatus, scheduleTime } from '../lib/scheduleView';
 import type { Robot, RuntimeState } from '../lib/types';
@@ -145,20 +145,7 @@ export function Robots() {
   const accountLabels = new Map((accounts.data ?? []).map((account) => [
     String(account.id), String(account.label || account.id),
   ]));
-  const search = robotQuery.trim().toLocaleLowerCase();
-  const matches = rows.filter((robot) => [
-    robotLabel(robot), robot.id, robot.strategy_name, robot.strategy, robot.instrument,
-    robot.account, accountLabels.get(String(robot.account ?? '')),
-  ].some((value) => value?.toLocaleLowerCase().includes(search)));
-  const groups = new Map<string, RobotRow[]>();
-  for (const robot of matches) {
-    const id = String(robot.account ?? '');
-    const group = groups.get(id) ?? [];
-    group.push(robot);
-    groups.set(id, group);
-  }
-  const accountGroups = Array.from(groups).sort(([a], [b]) =>
-    Number(!a) - Number(!b) || (accountLabels.get(a) || a).localeCompare(accountLabels.get(b) || b, 'ru'));
+  const { matches, accountGroups, searching } = robotAccountGroups(rows, accountLabels, robotQuery);
 
   const columns: ColumnDef<RobotRow, unknown>[] = [
     { accessorFn: (row) => row.note || row.id, header: 'Робот', cell: ({ row }) => <div><EntityLink section="robots" id={row.original.id}>{robotLabel(row.original)}</EntityLink>
@@ -251,12 +238,12 @@ export function Robots() {
             {accounts.error && <ErrorBox error={accounts.error} />}
             {grouped && matches.length > 0 ? <div className="grid gap-3">
               {accountGroups.map(([id, group], index) => {
-                const open = !collapsed.includes(id) || Boolean(search);
+                const open = !collapsed.includes(id) || searching;
                 return <section key={id} className="min-w-0 overflow-hidden rounded-lg border border-line">
                   <div className="flex flex-wrap items-center gap-3 bg-elevated px-3 py-2">
                     <button type="button" className="btn" aria-expanded={open} aria-controls={`robot-group-${index}`}
                       aria-label={`${open ? 'Свернуть' : 'Раскрыть'} группу ${accountLabels.get(id) || id || 'Без счёта'}`}
-                      disabled={Boolean(search)} onClick={() => toggleGroup(id)}>{open ? '▾' : '▸'}</button>
+                      disabled={searching} onClick={() => toggleGroup(id)}>{open ? '▾' : '▸'}</button>
                     <h3 className="min-w-0 break-words text-sm font-semibold">
                       <span className="mr-2 text-accent" aria-hidden="true">▣</span>
                       {id ? <EntityLink section="accounts" id={id}>{accountLabels.get(id) || id}</EntityLink> : 'Без счёта'}
@@ -272,7 +259,7 @@ export function Robots() {
                 </section>;
               })}
             </div> : <DataTable data={matches} columns={columns} sortable columnToggle
-              storageKey="robots" maxHeight="none" empty={search ? 'Ничего не найдено' : 'Роботов нет — добавьте идею из Библиотеки'} />}
+              storageKey="robots" maxHeight="none" empty={searching ? 'Ничего не найдено' : 'Роботов нет — добавьте идею из Библиотеки'} />}
           </Card>
         </TabPanel>
 

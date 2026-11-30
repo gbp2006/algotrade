@@ -172,7 +172,7 @@ try {
   if (!await clickButton(page, 'Создать копию журнала')) {
     problems.push('журнал: нет кнопки создания копии');
   } else {
-    await page.waitForFunction(() => document.querySelector('[role="status"]')
+    await page.waitForFunction(() => document.querySelector('main [role="tabpanel"] [role="status"]')
       ?.textContent.includes('results/backup/check-trades.db'), { timeout: 15000 });
   }
 } finally {
