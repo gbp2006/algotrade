@@ -234,7 +234,7 @@ def sync_executions(settings, notes: list[str]) -> None:
         try:
             broker = FinamBroker(secret=resolve_secret(acc.key_ref),
                                  account=acc_id)
-            synced = tj.sync_trades(broker, acc_id, csv_path=LIVE)
+            synced = tj.sync_trades(broker, acc_id)
         except Exception as exc:  # noqa: BLE001 — журнал наблюдения, не торговля
             notes.append(f"{acc_id}: не удалось обновить исполнения: "
                          f"{type(exc).__name__}")
@@ -488,7 +488,7 @@ def main(argv: list[str] | None = None) -> int:
                     })
                 # Фактическая цена/комиссия из брокера — только запись в журнал,
                 # статусы заявок и лимиты не пересчитываются (ADR 30.11).
-                synced = tj.sync_trades(broker, acc_id, csv_path=LIVE)
+                synced = tj.sync_trades(broker, acc_id)
                 if synced.get("added") or synced.get("enriched"):
                     notes.append(
                         f"{acc_id}: факты брокера в журнале: "

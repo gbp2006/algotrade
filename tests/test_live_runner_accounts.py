@@ -79,6 +79,7 @@ class TestAccountIsolation(_LiveEventsIsolated, unittest.TestCase):
         plans = {("A1", ""): {"CNYRUBF@RTSX": dict(plan, robots=["r1"])},
                  ("A2", ""): {"CNYRUBF@RTSX": dict(plan, robots=["r2"])}}
         FakeGateway.seen = []
+        sync = mock.Mock(return_value={"added": 0, "enriched": 0})
 
         with tempfile.TemporaryDirectory() as tmp:
             summary = Path(tmp) / "live_run.json"
@@ -93,6 +94,7 @@ class TestAccountIsolation(_LiveEventsIsolated, unittest.TestCase):
                 mock.patch.object(mod, "expiry_ok", return_value=True),
                 mock.patch.object(mod.tj, "refresh_executions",
                                   return_value={"updated": 0, "checked": 0, "details": {}}),
+                mock.patch.object(mod.tj, "sync_trades", sync),
                 mock.patch.object(mod, "sync_live_runtime", return_value=[]),
                 mock.patch.object(mod, "RobotStore",
                                   return_value=SimpleNamespace()),
@@ -108,6 +110,7 @@ class TestAccountIsolation(_LiveEventsIsolated, unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(FakeGateway.seen, ["A2"])  # первый счёт пропущен
         self.assertTrue(any("ключ счёта недоступен" in n for n in data["notes"]))
+        self.assertEqual(sync.call_args.kwargs, {})  # без несуществующего csv_path
 
     def test_uncertain_pauses_only_its_account(self):
         """Неопределённая заявка: пауза счёта A2, сводка свежая, заявок нет."""
@@ -351,6 +354,8 @@ class TestExecutionBackfill(_LiveEventsIsolated, unittest.TestCase):
         self.assertEqual(rc, 0)
         sync.assert_called_once()
         self.assertEqual(sync.call_args.args[1], "A1")
+        # регрессия: sync_trades() не принимает csv_path (это было TypeError в бою)
+        self.assertEqual(sync.call_args.kwargs, {})
         notes = summary.call_args.args[5]
         self.assertTrue(any("факты брокера" in n for n in notes))
 
