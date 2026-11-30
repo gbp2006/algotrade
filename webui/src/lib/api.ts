@@ -1,7 +1,7 @@
 import type {
   Analytics, CashFlowRow, EquityResponse, Health,
   InstanceEvent, LibraryBundle, LibraryImportResult, LogItem, ParamVersion, Robot,
-  RobotTemplate, RuntimeState, Spec,
+  RobotTemplate, RuntimeState, Spec, TradeExecution,
 } from './types';
 
 export class ApiError extends Error {
@@ -96,6 +96,8 @@ export const api = {
   logs: (limit = 100) => get<{ items: LogItem[] }>(`/api/logs?limit=${limit}`),
   health: () => get<Health>('/api/health'),
   journal: (limit = 100) => get<Record<string, unknown>[]>(`/api/journal?limit=${limit}`),
+  tradeExecutions: (limit = 50) => get<TradeExecution[]>(
+    `/api/trades/executions?limit=${limit}`),
   candles: (tf: string, days: number, config = '') =>
     get<{ candles: [string, number, number, number, number][]; error?: string }>(
       `/api/candles?tf=${tf}&days=${days}${config ? `&config=${encodeURIComponent(config)}` : ''}`
@@ -204,5 +206,6 @@ export const keys = {
   health: ['health'] as const,
   schedulerRuns: ['scheduler-runs'] as const,
   journal: ['journal'] as const,
+  executions: ['executions'] as const,
   accounts: ['accounts'] as const,
 };

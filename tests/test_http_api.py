@@ -98,6 +98,17 @@ class TestHTTPApi(unittest.TestCase):
         self.assertIn("real", data)
         self.assertIn("virtual", data)
 
+    def test_trade_executions_endpoint_is_read_only_and_filtered(self):
+        sample = [{"id": 1, "ts": "2026-11-27T10:50:08Z", "symbol": "CNYRUBF@RTSX",
+                   "real_price": 12.337, "commission": 1.14, "pnl": -97.14}]
+        with mock.patch.object(api.tj, "executions_view", return_value=sample) as view:
+            status, data = request(web_app.app, "GET",
+                                   "/api/trades/executions?limit=5&account=2102993")
+        self.assertEqual(status, 200)
+        self.assertEqual(data[0]["real_price"], 12.337)
+        self.assertEqual(view.call_args.kwargs["account"], "2102993")
+        self.assertEqual(view.call_args.kwargs["limit"], 5)
+
     def test_cash_flow_endpoints_are_additive(self):
         status, data = request(web_app.app, "GET", "/api/cash-flows?limit=10")
         self.assertEqual(status, 200)

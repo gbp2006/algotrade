@@ -39,6 +39,8 @@ export function Portfolio() {
   const health = useQuery({ queryKey: keys.health, queryFn: api.health, refetchInterval: 60_000 });
   const runs = useQuery({ queryKey: keys.schedulerRuns, queryFn: api.schedulerRuns, refetchInterval: 60_000 });
   const journal = useQuery({ queryKey: keys.journal, queryFn: () => api.journal(100), refetchInterval: 30_000 });
+  const executions = useQuery({ queryKey: keys.executions,
+    queryFn: () => api.tradeExecutions(30), refetchInterval: 60_000 });
 
   const data = analytics.data;
   const metrics = data?.portfolio?.metrics;
@@ -140,6 +142,21 @@ export function Portfolio() {
               { header: 'Счёт', cell: ({ row }) => row.original.account },
               { header: 'Статус', cell: ({ row }) => row.original.status },
             ]} empty="Исполненных сделок в боевом журнале пока нет" />
+          </Card>
+          <Card title="Исполнения и комиссии (факт брокера)" className="mt-4">
+            <DataTable data={executions.data ?? []} columns={[
+              { header: 'Время', cell: ({ row }) => time(row.original.ts) },
+              { header: 'Инструмент', cell: ({ row }) => <b>{row.original.symbol}</b> },
+              { header: 'Сторона', cell: ({ row }) => row.original.side },
+              { header: 'Лоты', cell: ({ row }) => <span className="num">{row.original.qty}</span> },
+              { header: 'Цена заявки', cell: ({ row }) => <span className="num">{row.original.price}</span> },
+              { header: 'Цена факта', cell: ({ row }) => <span className="num">{row.original.real_price || '—'}</span> },
+              { header: 'Комиссия', cell: ({ row }) => <span className="num">{money(row.original.commission)} ₽</span> },
+              { header: 'P&L', cell: ({ row }) => <span className="num">{signed(row.original.pnl)} ₽</span> },
+            ]} empty="Фактических исполнений пока нет" />
+            <p className="mt-2 text-[11px] text-muted">
+              P&L — наблюдательный расчёт FIFO по журналу с вычетом комиссий; на лимиты и заявки не влияет.
+            </p>
           </Card>
           <Card title="Операции по капиталу" className="mt-4">
             <DataTable

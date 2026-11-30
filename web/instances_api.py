@@ -735,6 +735,12 @@ def journal(limit: int = 100, account: str | None = None):
     return tj.records(limit=min(max(limit, 1), 1000), account=account)
 
 
+@router.get("/trades/executions")
+def trade_executions(limit: int = 50, account: str | None = None):
+    """Фактические исполнения брокера с ценой, комиссией и P&L по журналу."""
+    return tj.executions_view(limit=min(max(limit, 1), 500), account=account)
+
+
 @router.post("/journal/backup")
 def journal_backup():
     path = tj.backup()

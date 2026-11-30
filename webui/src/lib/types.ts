@@ -32,6 +32,23 @@ export interface VirtualAccount {
   last_decision: string;
 }
 
+export interface TradeExecution {
+  id: number;
+  trade_id: string;
+  ts: string;
+  symbol: string;
+  side: string;
+  qty: number;
+  price: number;       // цена заявки (для совместимости)
+  real_price: number;  // фактическая цена трейда брокера
+  commission: number;
+  pnl: number;         // наблюдательный FIFO P&L по журналу
+  account: string;
+  config: string;
+  client_order_id: string;
+  order_id: string;
+}
+
 export interface Metrics {
   equity: number;
   net_pnl: number;

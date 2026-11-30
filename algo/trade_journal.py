@@ -18,10 +18,13 @@ from __future__ import annotations
 import csv
 import json
 import sqlite3
+from collections import defaultdict, deque
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Iterator
+
+from .instruments import INSTRUMENTS
 
 ROOT = Path(__file__).resolve().parent.parent
 TRADES_DB = ROOT / "infra" / "db" / "trades.db"
@@ -52,7 +55,9 @@ CREATE TABLE IF NOT EXISTS trades (
   client_order_id TEXT DEFAULT '', order_id TEXT DEFAULT '',
   ts TEXT NOT NULL, symbol TEXT NOT NULL, side TEXT NOT NULL,
   qty INTEGER NOT NULL, price REAL NOT NULL,
-  account TEXT DEFAULT '', config TEXT DEFAULT ''
+  account TEXT DEFAULT '', config TEXT DEFAULT '',
+  trade_id TEXT DEFAULT '', real_price REAL DEFAULT 0,
+  commission REAL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_orders_ts ON orders(ts);
 CREATE INDEX IF NOT EXISTS idx_orders_account ON orders(account, ts);
@@ -77,6 +82,15 @@ def connect(path: Path | None = None) -> Iterator[sqlite3.Connection]:
     try:
         conn.execute("PRAGMA journal_mode=WAL")
         conn.executescript(SCHEMA)
+        # 30.11: старые базы получают поля фактического исполнения без пересборки.
+        tcols = {r[1] for r in conn.execute("PRAGMA table_info(trades)")}
+        for name, ddl in (("trade_id", "TEXT DEFAULT ''"),
+                          ("real_price", "REAL DEFAULT 0"),
+                          ("commission", "REAL DEFAULT 0")):
+            if name not in tcols:
+                conn.execute(f"ALTER TABLE trades ADD COLUMN {name} {ddl}")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS ux_trades_trade_id "
+                     "ON trades(trade_id) WHERE trade_id<>''")
         yield conn
         conn.commit()
     finally:
@@ -423,6 +437,131 @@ def refresh_executions(broker: Any, account: str, *, path: Path | None = None,
                           detail=detail, path=path, csv_path=csv_path):
             updated += 1
     return {"checked": len(sent), "updated": updated, "details": details}
+
+
+def sync_trades(broker: Any, account: str, *, path: Path | None = None,
+                limit: int = 50) -> dict:
+    """Сверить исполнения с брокером: реальная цена, id трейда, комиссия.
+
+    Только чтение брокера и запись в `trades`; статусы заявок, лимиты и
+    идемпотентность `client_id` не меняются (ADR 30.11). Старая строка,
+    созданная `mark_execution()` по цене лимитки, обогащается на месте.
+    """
+    try:
+        rows = broker.trades(account, limit=limit)
+    except Exception as exc:  # noqa: BLE001 — аналитика не должна ронять прогон
+        return {"checked": 0, "added": 0, "enriched": 0,
+                "error": f"{type(exc).__name__}: {exc}"[:200]}
+    added = enriched = 0
+    with connect(path) as c:
+        for t in rows:
+            trade_id = str(t.get("trade_id") or "")
+            if not trade_id:
+                continue
+            if c.execute("SELECT 1 FROM trades WHERE trade_id=?",
+                         (trade_id,)).fetchone():
+                continue
+            order_id = str(t.get("order_id") or "")
+            row = c.execute("SELECT client_order_id, config FROM orders "
+                            "WHERE order_id=?", (order_id,)).fetchone()
+            cid = str(row["client_order_id"] or "") if row else ""
+            config = str(row["config"] or "") if row else ""
+            price = _scalar(t.get("price"))
+            qty = int(round(_scalar(t.get("size"))))
+            commission_raw = t.get("commission") or {}
+            commission = (_scalar(commission_raw.get("value"))
+                          if isinstance(commission_raw, dict)
+                          else _scalar(commission_raw))
+            side = str(t.get("side") or "").replace("SIDE_", "").lower()
+            values = (cid, order_id, str(t.get("timestamp") or ""),
+                      str(t.get("symbol") or ""), side, qty, price,
+                      str(t.get("account_id") or account), config, trade_id,
+                      price, commission)
+            old = c.execute(
+                "SELECT id FROM trades WHERE order_id=? AND trade_id='' "
+                "AND ABS(qty-?) < 0.01 LIMIT 1", (order_id, qty)).fetchone()
+            if old:
+                c.execute(
+                    "UPDATE trades SET client_order_id=?, trade_id=?, "
+                    "real_price=?, commission=? WHERE id=?",
+                    (cid, trade_id, price, commission, old["id"]))
+                enriched += 1
+                continue
+            c.execute(
+                "INSERT INTO trades (client_order_id, order_id, ts, symbol, side, "
+                "qty, price, account, config, trade_id, real_price, commission) "
+                "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", values)
+            added += 1
+    return {"checked": len(rows), "added": added, "enriched": enriched}
+
+
+def _trade_multiplier(symbol: str) -> float:
+    for spec in INSTRUMENTS.values():
+        if spec.symbol == symbol or symbol.startswith(spec.code):
+            return spec.mult
+    return 1.0
+
+
+def _fifo_pnl(rows: list[dict]) -> dict[int, float]:
+    """Реализованный P&L по журналу: закрытие позиции против oldest лота.
+
+    Наблюдательный расчёт: не влияет на лимиты, сайзинг и отправку заявок.
+    Комиссия вычитается в строке сделки; открывающие сделки показывают её минус.
+    """
+    lots: dict[tuple[str, str], deque] = defaultdict(deque)
+    pnl: dict[int, float] = {}
+    for r in rows:
+        symbol = str(r.get("symbol") or "")
+        key = (str(r.get("account") or ""), symbol)
+        qty = abs(float(r.get("qty") or 0))
+        signed = qty if str(r.get("side") or "") == "buy" else -qty
+        price = float(r.get("real_price") or 0) or float(r.get("price") or 0)
+        commission = float(r.get("commission") or 0)
+        mult = _trade_multiplier(symbol)
+        gross = 0.0
+        if lots[key] and signed * lots[key][0][0] < 0:
+            left = qty
+            while left > 1e-9 and lots[key]:
+                lot_qty, lot_price = lots[key][0]
+                direction = 1 if lot_qty > 0 else -1
+                closed = min(left, abs(lot_qty))
+                gross += ((price - lot_price) if direction > 0
+                          else (lot_price - price)) * closed * mult
+                rest = abs(lot_qty) - closed
+                if rest < 1e-9:
+                    lots[key].popleft()
+                else:
+                    lots[key][0][0] = direction * rest
+                left -= closed
+        else:
+            lots[key].append([signed, price])
+        pnl[int(r["id"])] = round(gross - commission, 2)
+    return pnl
+
+
+def executions_view(limit: int = 50, *, account: str | None = None,
+                    path: Path | None = None) -> list[dict]:
+    """Исполнения брокера с реальной ценой, комиссией и P&L по журналу."""
+    with connect(path) as c:
+        sql = "SELECT * FROM trades"
+        args: list[Any] = []
+        if account:
+            sql += " WHERE account=?"
+            args.append(account)
+        sql += " ORDER BY ts DESC, id DESC"
+        all_rows = [dict(r) for r in c.execute(sql, args)]
+    pnl = _fifo_pnl(list(reversed(all_rows)))
+    out = []
+    for r in all_rows[:max(0, int(limit))]:
+        out.append({
+            "id": r["id"], "trade_id": r["trade_id"], "ts": r["ts"],
+            "symbol": r["symbol"], "side": r["side"], "qty": r["qty"],
+            "price": r["price"], "real_price": r["real_price"],
+            "commission": r["commission"], "pnl": pnl.get(r["id"], 0.0),
+            "account": r["account"], "config": r["config"],
+            "client_order_id": r["client_order_id"], "order_id": r["order_id"],
+        })
+    return out
 
 
 def backup(destination: Path | None = None, path: Path | None = None) -> Path:

@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import time
 from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import pandas as pd
@@ -135,6 +136,24 @@ class FinamBroker:
     def orders(self, account: str | None = None) -> list[dict]:
         acc = account or self.account_id
         return self._call("GET", f"/v1/accounts/{acc}/orders").get("orders", [])
+
+    def trades(self, account: str | None = None, limit: int = 50,
+               start: str | None = None, end: str | None = None) -> list[dict]:
+        """История исполненных сделок счёта (цена трейда и комиссия).
+
+        Finam требует оба конца интервала; по умолчанию — последние 30 суток.
+        """
+        acc = account or self.account_id
+        now = datetime.now(timezone.utc)
+        params = {
+            "limit": int(limit),
+            "interval.start_time": start or (now - timedelta(days=30)
+                                             ).strftime("%Y-%m-%dT%H:%M:%SZ"),
+            "interval.end_time": end or (now + timedelta(days=1)
+                                         ).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        }
+        return self._call("GET", f"/v1/accounts/{acc}/trades",
+                          params=params).get("trades", [])
 
     # ---------- торговля ----------
     def place_market(self, symbol: str, side: str, qty: int,

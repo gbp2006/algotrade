@@ -440,6 +440,13 @@ def main(argv: list[str] | None = None) -> int:
                                              * mult_for(sig["symbol"]), 2),
                         "status": detail["status"], "ts": detail["ts"],
                     })
+                # Фактическая цена/комиссия из брокера — только запись в журнал,
+                # статусы заявок и лимиты не пересчитываются (ADR 30.11).
+                synced = tj.sync_trades(broker, acc_id, csv_path=LIVE)
+                if synced.get("added") or synced.get("enriched"):
+                    notes.append(
+                        f"{acc_id}: факты брокера в журнале: "
+                        f"+{synced['added']}, обновлено {synced['enriched']}")
             except Exception as exc:  # noqa: BLE001 — отсутствие брокера не роняет прогон
                 notes.append(f"{acc_id}: не удалось обновить исполнения: "
                              f"{type(exc).__name__}")

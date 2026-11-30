@@ -215,6 +215,52 @@ class TestTradeJournal(unittest.TestCase):
             self.assertEqual(tj.records(limit=10, path=db)[0]["status"], "filled")
             self.assertEqual(tj.executed_qty("unc-1", db), 1)
 
+    def test_sync_trades_enriches_real_price_and_commission(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "trades.db"
+            tj.append(dict(row("cid-sync", "sent"), order_id="ord-sync"), db)
+            tj.mark_execution("cid-sync", status="filled", executed_qty=2,
+                              price=12.338, path=db)
+
+            class Broker:
+                def trades(self, account, limit=50):
+                    return [{"trade_id": "trade-1", "order_id": "ord-sync",
+                             "symbol": "CNYRUBF@RTSX", "price": {"value": "12.337"},
+                             "size": {"value": "2.0"}, "side": "SIDE_BUY",
+                             "timestamp": "2026-11-27T10:50:08Z",
+                             "account_id": "2102993",
+                             "commission": {"value": {"value": "1.14"},
+                                            "currency": "RUB"}}]
+
+            first = tj.sync_trades(Broker(), "2102993", path=db)
+            second = tj.sync_trades(Broker(), "2102993", path=db)
+            self.assertEqual((first["enriched"], first["added"]), (1, 0))
+            self.assertEqual((second["enriched"], second["added"]), (0, 0))
+            with tj.connect(db) as c:
+                trades = [dict(r) for r in c.execute("SELECT * FROM trades")]
+            self.assertEqual(len(trades), 1)
+            self.assertEqual(trades[0]["price"], 12.338)  # цена заявки не тронута
+            self.assertEqual(trades[0]["real_price"], 12.337)
+            self.assertEqual(trades[0]["commission"], 1.14)
+            self.assertEqual(trades[0]["trade_id"], "trade-1")
+
+    def test_executions_view_calculates_fifo_pnl(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "trades.db"
+            with tj.connect(db) as c:
+                c.executemany(
+                    "INSERT INTO trades (ts, symbol, side, qty, price, account, "
+                    "real_price, commission) VALUES (?,?,?,?,?,?,?,?)",
+                    [("2026-11-24T11:00:24", "CNYRUBF@RTSX", "sell", 2,
+                      12.288, "2102993", 12.289, 1.14),
+                     ("2026-11-27T10:50:08", "CNYRUBF@RTSX", "buy", 2,
+                      12.338, "2102993", 12.337, 1.14)])
+            rows = tj.executions_view(limit=10, path=db)
+            self.assertEqual(len(rows), 2)
+            self.assertEqual(rows[0]["real_price"], 12.337)
+            self.assertEqual(rows[0]["pnl"], -97.14)  # -(12.337-12.289)*2*1000 - 1.14
+            self.assertEqual(rows[1]["pnl"], -1.14)   # открытие шорта: только комиссия
+
     def test_backup_is_readable(self):
         with tempfile.TemporaryDirectory() as tmp:
             db = Path(tmp) / "trades.db"
