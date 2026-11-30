@@ -35,9 +35,6 @@ export function History() {
     && (!accountFilter || text(row.account) === accountFilter)
     && (!dateFilter || text(row.ts).startsWith(dateFilter)));
 
-  if (journal.isLoading || flows.isLoading) return <Loading />;
-  if (journal.error) return <ErrorBox error={journal.error} />;
-
   const tradeColumns: ColumnDef<RecordRow, unknown>[] = [
     { header: 'Время', cell: ({ row }) => text(row.original.ts) },
     { header: 'Робот', cell: ({ row }) => text(row.original.config) },
@@ -71,7 +68,8 @@ export function History() {
       <TabPanel value="trades">
         <Card title="Журнал сделок и заявок" action={
           <div className="flex flex-wrap gap-2">
-            <button type="button" className="btn" onClick={() => downloadCsv('algo-trades.csv', filteredTrades)}>Экспорт CSV</button>
+            <button type="button" className="btn" disabled={!journal.data}
+              onClick={() => downloadCsv('algo-trades.csv', filteredTrades)}>Экспорт CSV</button>
             <button type="button" className="btn" onClick={() => backup.mutate()} disabled={backup.isPending}>
               {backup.isPending ? 'Создаём копию…' : 'Создать копию журнала'}
             </button>
@@ -93,7 +91,9 @@ export function History() {
             <input className="input w-40" placeholder="Дата ГГГГ-MM" value={dateFilter}
               onChange={(e) => setDateFilter(e.target.value)} />
           </div>
-          <DataTable data={filteredTrades} columns={tradeColumns} empty="Сделок по фильтру нет" />
+          {journal.error && <ErrorBox error={journal.error} />}
+          {journal.isLoading && <Loading />}
+          {journal.data && <DataTable data={filteredTrades} columns={tradeColumns} empty="Сделок по фильтру нет" />}
           <p className="mt-2 text-[11px] text-muted">
             Источник правды — `infra/db/trades.db`; `live.csv` — зеркало.
           </p>
@@ -101,12 +101,16 @@ export function History() {
       </TabPanel>
       <TabPanel value="operations">
         <Card title="Пополнения, снятия и дивиденды">
-          <DataTable data={flows.data?.items ?? []} columns={operationColumns} empty="Операций пока нет" />
+          {flows.error && <ErrorBox error={flows.error} />}
+          {flows.isLoading && <Loading />}
+          {flows.data && <DataTable data={flows.data.items} columns={operationColumns} empty="Операций пока нет" />}
         </Card>
       </TabPanel>
       <TabPanel value="lots">
         <Card title="Пересчёт лотности после операций">
-          <DataTable data={impacts} columns={impactColumns} empty="Пересчётов пока не было" />
+          {flows.error && <ErrorBox error={flows.error} />}
+          {flows.isLoading && <Loading />}
+          {flows.data && <DataTable data={impacts} columns={impactColumns} empty="Пересчётов пока не было" />}
         </Card>
       </TabPanel>
     </Tabs>

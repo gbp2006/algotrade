@@ -607,6 +607,41 @@ try {
   await chartPage.close();
 }
 
+for (const failingPath of ['/api/journal', '/api/cash-flows']) {
+  const historyPage = await browser.newPage();
+  const failureMessage = 'Проверка отображения ошибки загрузки';
+  try {
+    await historyPage.setRequestInterception(true);
+    historyPage.on('request', (req) => {
+      const { pathname } = new URL(req.url());
+      if (pathname !== '/api/journal' && pathname !== '/api/cash-flows') return req.continue();
+      const failed = pathname === failingPath;
+      const data = pathname === '/api/journal' ? [] : { items: [] };
+      return req.respond({ status: failed ? 503 : 200, contentType: 'application/json',
+        body: JSON.stringify(failed ? { detail: failureMessage } : data) });
+    });
+    await historyPage.goto(`${base}/history`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+    await historyPage.waitForSelector('button[role="tab"]', { timeout: 15000 });
+    const expected = [
+      ['/api/journal', 'Сделки и заявки', 'Сделок по фильтру нет'],
+      ['/api/cash-flows', 'Операции по счетам', 'Операций пока нет'],
+      ['/api/cash-flows', 'История пересчёта лотности', 'Пересчётов пока не было'],
+    ];
+    for (const [path, tab, emptyMessage] of expected) {
+      if (!await clickButton(historyPage, tab)) throw new Error(`нет вкладки «${tab}»`);
+      const failed = path === failingPath;
+      await historyPage.waitForFunction((shown, hidden) => {
+        const panel = document.querySelector('[role="tabpanel"][data-state="active"]');
+        return panel?.textContent.includes(shown) && !panel.textContent.includes(hidden);
+      }, { timeout: 15000 }, failed ? failureMessage : emptyMessage, failed ? emptyMessage : failureMessage);
+    }
+  } catch (error) {
+    problems.push(`история при сбое ${failingPath}: ${error.message}`);
+  } finally {
+    await historyPage.close();
+  }
+}
+
 console.log(JSON.stringify({ results, problems }, null, 2));
 await browser.close();
 if (problems.length || results.some((row) => row.length < 100)) process.exitCode = 1;
