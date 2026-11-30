@@ -4,18 +4,13 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { api, keys } from '../lib/api';
 import { money, percent, signed, time } from '../lib/format';
 import { fundActionText } from '../lib/resultText';
+import {
+  allocationRows, fundedSummary, portfolioAlerts, positionRows, recentTrades,
+} from '../lib/portfolioView';
+import type { PositionRow } from '../lib/portfolioView';
 import { useUi } from '../store/ui';
-import { Badge, Card, DataTable, ErrorBox, Kpi, Loading, TabPanel, Tabs } from '../components/ui';
+import { Card, DataTable, ErrorBox, Kpi, Loading, TabPanel, Tabs } from '../components/ui';
 import { EquityChart } from '../components/EquityChart';
-
-interface PositionRow {
-  symbol: string;
-  account: string;
-  source: string;
-  qty: number;
-  pnl: number;
-  share: number;
-}
 
 const tabs = [
   { id: 'summary', label: 'Сводка и кривая капитала' },
@@ -24,6 +19,8 @@ const tabs = [
   { id: 'metrics', label: 'Метрики и статистика' },
 ];
 
+const severityColor = { critical: '#f87171', warning: '#fbbf24', info: '#93c5fd' };
+
 export function Portfolio() {
   const tab = useUi((s) => s.tab) || 'summary';
   const setTab = useUi((s) => s.setTab);
@@ -31,6 +28,7 @@ export function Portfolio() {
   const [chartMode, setChartMode] = useState<'money' | 'percent'>('money');
   const [fundNotice, setFundNotice] = useState('');
   const queryClient = useQueryClient();
+
   const analytics = useQuery({ queryKey: keys.analytics, queryFn: api.analytics, refetchInterval: 30_000 });
   const equity = useQuery({
     queryKey: keys.equity(accountId),
@@ -38,7 +36,27 @@ export function Portfolio() {
     refetchInterval: 60_000,
   });
   const robots = useQuery({ queryKey: keys.robots, queryFn: () => api.robots() });
-  const fund = (robots.data ?? []).find((robot) => robot.spec_id === 'money_market');
+  const health = useQuery({ queryKey: keys.health, queryFn: api.health, refetchInterval: 60_000 });
+  const runs = useQuery({ queryKey: keys.schedulerRuns, queryFn: api.schedulerRuns, refetchInterval: 60_000 });
+  const journal = useQuery({ queryKey: keys.journal, queryFn: () => api.journal(100), refetchInterval: 30_000 });
+
+  const data = analytics.data;
+  const metrics = data?.portfolio?.metrics;
+  const summary = useMemo(
+    () => fundedSummary(data, robots.data ?? []), [data, robots.data]);
+  const alerts = useMemo(() => portfolioAlerts({
+    health: health.data, runs: runs.data, journal: journal.data,
+    analytics: data, robots: robots.data ?? [],
+  }), [health.data, runs.data, journal.data, data, robots.data]);
+  const trades = useMemo(() => recentTrades(journal.data), [journal.data]);
+  const positions = useMemo(() => positionRows(data), [data]);
+  const allocation = useMemo(() => allocationRows(data), [data]);
+
+  const fundedIds = useMemo(
+    () => new Set(summary.funded.map((a) => a.id)), [summary.funded]);
+  const fund = (robots.data ?? []).find((r) =>
+    r.spec_id === 'money_market' && r.mode === 'live' &&
+    (accountId ? r.account === accountId : fundedIds.has(String(r.account ?? ''))));
   const rebalance = useMutation({
     mutationFn: () => api.mmRebalance(String(fund?.id ?? '')),
     onSuccess: (result) => {
@@ -48,30 +66,6 @@ export function Portfolio() {
     onError: (error) => setFundNotice(`Ребаланс фонда: ${error.message}`),
   });
 
-  const data = analytics.data;
-  const metrics = data?.portfolio?.metrics;
-  const totalPnl = (data?.real ?? []).flatMap((a) => a.positions)
-    .reduce((s, p) => s + p.pnl, 0);
-  const totalEquity = (data?.real ?? []).reduce((s, a) => s + (a.equity ?? 0), 0);
-
-  // Все хуки вызываются до раннего return — иначе порядок хуков ломается.
-  const positions = useMemo<PositionRow[]>(() => {
-    const rows: PositionRow[] = [];
-    for (const acc of data?.real ?? []) {
-      for (const p of acc.positions) {
-        rows.push({ symbol: p.symbol, account: acc.label, source: 'Ручная',
-          qty: p.qty, pnl: p.pnl, share: 0 });
-      }
-    }
-    return rows.map((row) => ({ ...row, share: totalEquity ? row.qty / totalEquity * 100 : 0 }));
-  }, [data, totalEquity]);
-
-  const allocation = useMemo(() => {
-    const groups = new Map<string, number>();
-    for (const p of positions) groups.set(p.symbol, (groups.get(p.symbol) ?? 0) + p.qty);
-    return [...groups.entries()].map(([symbol, qty]) => ({ symbol, qty }));
-  }, [positions]);
-
   if (analytics.isLoading) return <Loading />;
   if (analytics.error) return <ErrorBox error={analytics.error} />;
   if (!data) return <Loading />;
@@ -79,23 +73,51 @@ export function Portfolio() {
   const positionColumns: ColumnDef<PositionRow, unknown>[] = [
     { header: 'Инструмент', cell: ({ row }) => <b>{row.original.symbol}</b> },
     { header: 'Счёт', cell: ({ row }) => row.original.account },
-    { header: 'Источник', cell: ({ row }) => row.original.source },
     { header: 'Лоты', cell: ({ row }) => <span className="num">{row.original.qty}</span> },
     { header: 'PnL', cell: ({ row }) => <span className="num">{money(row.original.pnl)} ₽</span> },
-    { header: 'Доля', cell: ({ row }) => <span className="num">{percent(row.original.share, 1)}</span> },
+    { header: 'Доля PnL', cell: ({ row }) => (
+      <div className="w-24">
+        <div className="h-1 rounded bg-elevated">
+          <div className="h-1 rounded bg-accent" style={{ width: `${row.original.share}%` }} />
+        </div>
+        <span className="num text-[10px] text-muted">{percent(row.original.share, 1)}</span>
+      </div>
+    ) },
   ];
 
   return (
     <div>
       <div className="flex flex-wrap gap-3">
-        <Kpi label="Equity реальных" value={`${money(totalEquity)} ₽`} />
-        <Kpi label="PnL позиций" value={`${signed(totalPnl)} ₽`} />
-        <Kpi label="Текущая DD" value={percent(metrics?.current_dd)} />
-        <Kpi label="Макс. DD" value={percent(metrics?.max_dd)} />
+        <Kpi label="Equity реальных" value={`${money(summary.equity)} ₽`} />
+        <Kpi label="PnL позиций" value={`${signed(summary.pnl)} ₽`} />
+        <Kpi label="Работают роботы" value={String(summary.active)} />
+        <Kpi label="Счета без средств" value={String(summary.unfunded)} />
+        <Kpi label="Алерты" value={String(alerts.length)} />
       </div>
       <Tabs tabs={tabs} value={tab} onChange={setTab}>
         <TabPanel value="summary">
-          <Card title="Кривая капитала" action={
+          <Card title="Предупреждения и ошибки">
+            {alerts.length ? (
+              <div className="grid gap-2">
+                {alerts.map((a) => (
+                  <div key={a.id} className="rounded-lg border-l-2 bg-elevated p-2"
+                    style={{ borderColor: severityColor[a.severity] }}>
+                    <div className="flex justify-between text-[11px]">
+                      <span className="font-semibold" style={{ color: severityColor[a.severity] }}>
+                        {a.severity === 'critical' ? 'КРИТИЧНО' :
+                          a.severity === 'warning' ? 'ВНИМАНИЕ' : 'ИНФО'}
+                      </span>
+                      <span className="text-muted">{a.title}</span>
+                    </div>
+                    <div className="mt-1 text-xs">{a.detail}</div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="empty">Предупреждений и ошибок нет · проверено {health.data?.checked ?? '—'}</div>
+            )}
+          </Card>
+          <Card title="Кривая капитала" className="mt-4" action={
             <div className="flex gap-1">
               <button className={chartMode === 'money' ? 'btn-primary' : 'btn'} onClick={() => setChartMode('money')}>₽</button>
               <button className={chartMode === 'percent' ? 'btn-primary' : 'btn'} onClick={() => setChartMode('percent')}>%</button>
@@ -103,6 +125,17 @@ export function Portfolio() {
           }>
             {equity.data ? <EquityChart data={equity.data} mode={chartMode} /> : <Loading />}
             <p className="mt-2 text-[11px] text-muted">Зелёная линия — результат без пополнений и снятий; жёлтые точки — денежные операции.</p>
+          </Card>
+          <Card title="Последние сделки" className="mt-4">
+            <DataTable data={trades} columns={[
+              { header: 'Время', cell: ({ row }) => time(row.original.ts) },
+              { header: 'Инструмент', cell: ({ row }) => <b>{row.original.symbol}</b> },
+              { header: 'Сторона', cell: ({ row }) => row.original.side },
+              { header: 'Лоты', cell: ({ row }) => <span className="num">{row.original.qty}</span> },
+              { header: 'Цена', cell: ({ row }) => <span className="num">{row.original.price}</span> },
+              { header: 'Счёт', cell: ({ row }) => row.original.account },
+              { header: 'Статус', cell: ({ row }) => row.original.status },
+            ]} empty="Исполненных сделок в боевом журнале пока нет" />
           </Card>
           <Card title="Операции по капиталу" className="mt-4">
             <DataTable
@@ -118,26 +151,25 @@ export function Portfolio() {
           </Card>
         </TabPanel>
         <TabPanel value="positions">
-          <Card title="Открытые позиции">
+          <Card title="Открытые позиции (только брокер)">
             <DataTable data={positions} columns={positionColumns} empty="Открытых позиций нет" />
           </Card>
         </TabPanel>
         <TabPanel value="allocation">
-          <Card title="Аллокация по инструментам">
+          <Card title="Аллокация капитала по счетам">
             <DataTable data={allocation} columns={[
-              { header: 'Инструмент', cell: ({ row }) => row.original.symbol },
-              { header: 'Лоты', cell: ({ row }) => <span className="num">{row.original.qty}</span> },
+              { header: 'Счёт', cell: ({ row }) => <b>{row.original.label}</b> },
+              { header: 'Equity', cell: ({ row }) => `${money(row.original.equity)} ₽` },
+              { header: 'Позиций', cell: ({ row }) => row.original.positions },
+              { header: 'Доля', cell: ({ row }) => <span className="num">{percent(row.original.share, 1)}</span> },
+              { header: 'Статус', cell: ({ row }) => row.original.status },
             ]} />
           </Card>
-          <div className="mt-4 grid gap-3 sm:grid-cols-3">
-            {data.real.map((account) => (
-              <Card key={account.id} title={account.label}>
-                <Badge live />
-                <div className="num mt-2 text-lg">{money(account.equity)} ₽</div>
-                <div className="text-[11px] text-muted">{account.status}</div>
-              </Card>
-            ))}
-          </div>
+          {summary.unfunded ? (
+            <p className="mt-2 text-[11px] text-muted">
+              Счетов без средств: {summary.unfunded} — в аллокацию не входят.
+            </p>
+          ) : null}
           <Card title="Фонд денежного рынка" className="mt-4">
             {fund ? <>
               <p className="text-xs text-muted">
@@ -153,7 +185,7 @@ export function Portfolio() {
               </button>
               {fundNotice && <div className="mt-2 text-xs">{fundNotice}</div>}
               {rebalance.error && <ErrorBox error={rebalance.error} />}
-            </> : <p className="text-xs text-muted">Робот фонда денежного рынка не найден.</p>}
+            </> : <p className="text-xs text-muted">У выбранного счёта робот фонда не найден.</p>}
           </Card>
         </TabPanel>
         <TabPanel value="metrics">
@@ -175,6 +207,9 @@ export function Portfolio() {
                 </div>
               ))}
             </div>
+            <p className="mt-2 text-[11px] text-muted">
+              Источник снимков: {data.portfolio?.source ?? 'н/д'} · точек: {data.portfolio?.points ?? 0}
+            </p>
           </Card>
         </TabPanel>
       </Tabs>

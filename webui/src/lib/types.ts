@@ -49,6 +49,7 @@ export interface Analytics {
     account_id: string;
     points: number;
     flows: number;
+    source?: string;
     metrics: Metrics;
   };
 }
@@ -206,5 +207,6 @@ export interface LogItem {
 export interface Health {
   checked?: string;
   problems?: string[];
+  warnings?: string[];
   [key: string]: unknown;
 }

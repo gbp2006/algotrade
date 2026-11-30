@@ -202,6 +202,7 @@ export const keys = {
   library: ['library'] as const,
   logs: ['logs'] as const,
   health: ['health'] as const,
+  schedulerRuns: ['scheduler-runs'] as const,
   journal: ['journal'] as const,
   accounts: ['accounts'] as const,
 };
