@@ -5,6 +5,10 @@ export interface Position {
   symbol: string;
   qty: number;
   pnl: number;
+  avg_price?: number;
+  price?: number;
+  daily_pnl?: number;
+  value?: number;
 }
 
 export interface RealAccount {
@@ -12,6 +16,8 @@ export interface RealAccount {
   label: string;
   mode: 'live';
   equity: number | null;
+  cash?: number | null;
+  unrealized_profit?: number | null;
   positions: Position[];
   status: string;
 }

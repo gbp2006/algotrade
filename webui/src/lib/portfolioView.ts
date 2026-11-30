@@ -9,6 +9,10 @@ export interface PositionRow {
   accountId: string;
   qty: number;
   pnl: number;
+  price: number;
+  avgPrice: number;
+  dailyPnl: number;
+  value: number;
   share: number; // доля в суммарном |PnL|, а не «лоты / equity»
 }
 
@@ -60,7 +64,9 @@ export function positionRows(analytics: Analytics | undefined): PositionRow[] {
     (acc.positions ?? [])
       .filter((p) => num(p.qty) !== 0)
       .map((p) => ({ symbol: str(p.symbol), account: acc.label, accountId: acc.id,
-        qty: num(p.qty), pnl: num(p.pnl), share: 0 })));
+        qty: num(p.qty), pnl: num(p.pnl), price: num(p.price),
+        avgPrice: num(p.avg_price), dailyPnl: num(p.daily_pnl),
+        value: num(p.value), share: 0 })));
   const total = rows.reduce((s, r) => s + Math.abs(r.pnl), 0);
   return rows
     .map((r) => ({ ...r, share: total ? Math.abs(r.pnl) / total * 100 : 0 }))

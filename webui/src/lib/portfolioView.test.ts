@@ -7,7 +7,8 @@ import {
 const analytics = {
   real: [
     { id: '1', label: 'Финансированный', mode: 'live', status: 'ok', equity: 100000,
-      positions: [{ symbol: 'CNY', qty: 2, pnl: 1000, price: 12, avg_price: 11 }] },
+      positions: [{ symbol: 'CNY', qty: 2, pnl: 1000, price: 12.338,
+        avg_price: 12.2, daily_pnl: 50, value: 24676 }] },
     { id: '2', label: 'Пустой', mode: 'live', status: 'ok', equity: 0,
       positions: [{ symbol: 'FMMM', qty: 0, pnl: 0 }] },
   ],
@@ -26,8 +27,13 @@ describe('portfolioView', () => {
     expect(s.active).toBe(1);
   });
 
-  it('computes share from pnl, not from lots', () => {
-    expect(positionRows(analytics)[0]?.share).toBe(100);
+  it('computes share from pnl, not from lots, and keeps broker prices', () => {
+    const row = positionRows(analytics)[0];
+    expect(row?.share).toBe(100);
+    expect(row?.price).toBe(12.338);
+    expect(row?.avgPrice).toBe(12.2);
+    expect(row?.dailyPnl).toBe(50);
+    expect(row?.value).toBe(24676);
     const allocation = allocationRows(analytics);
     expect(allocation).toHaveLength(1);
     expect(allocation[0]?.share).toBe(100);

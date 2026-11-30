@@ -228,15 +228,27 @@ class TestApiViews(unittest.TestCase):
             def __init__(self, *a, **k): pass
             def account(self, acc):
                 return {"equity": {"value": "123456"},
+                        "cash": {"value": "50000"},
+                        "unrealized_profit": {"value": "15"},
                         "positions": [{"symbol": "CNYRUBF@RTSX",
                                        "quantity": {"value": "-2"},
+                                       "average_price": {"value": "12.300"},
+                                       "current_price": {"value": "12.338"},
+                                       "daily_pnl": {"value": "7"},
                                        "unrealized_pnl": {"value": "15"}}]}
         with mock.patch.object(api, "FinamBroker", Broker), \
              mock.patch.object(api, "resolve_secret", lambda ref: "super-secret"):
             data = api.account_analytics(self.store)
         row = data["real"][0]
         self.assertEqual(row["equity"], 123456.0)
-        self.assertEqual(row["positions"][0]["qty"], -2.0)
+        self.assertEqual(row["cash"], 50000.0)
+        self.assertEqual(row["unrealized_profit"], 15.0)
+        pos = row["positions"][0]
+        self.assertEqual(pos["qty"], -2.0)
+        self.assertEqual(pos["price"], 12.338)
+        self.assertEqual(pos["avg_price"], 12.3)
+        self.assertEqual(pos["daily_pnl"], 7.0)
+        self.assertEqual(pos["value"], 2 * 12.338 * 1000)
         self.assertEqual(row["status"], "ok")
         self.assertNotIn("super-secret", str(data))
         self.assertNotIn("key_ref", str(data))
@@ -302,7 +314,7 @@ class TestApiViews(unittest.TestCase):
                                     "account": "paper-x", "capital": 200_000})
         data = api.account_analytics(self.store)
         self.assertEqual(data["real"], [])
-        self.assertIn("x", {row["id"] for row in data["virtual"]})
+        self.assertEqual(data["virtual"], [])
 
     def test_create_instance_keeps_algorithm_params(self):
         inst = api.create_view(self.store, {

@@ -29,6 +29,7 @@ from algo import (account_poller, backtest_preview,
 from algo.broker import position_ops as pos, registry
 from algo.broker.finam import FinamBroker
 from algo.broker.secrets import resolve_secret
+from algo.instruments import INSTRUMENTS
 from algo.instance_configs import migrate_runtime_from_paper
 from algo.instance_rename import rename_history
 from algo.robot_store import ConflictError, RobotStore, StoreError
@@ -872,46 +873,57 @@ def _scalar(value: Any) -> float:
         return 0.0
 
 
+def _position_multiplier(symbol: str) -> float:
+    """Множитель ₽ за 1.0 цены; для паёв/акций — 1.0."""
+    for spec in INSTRUMENTS.values():
+        if spec.symbol == symbol or symbol.startswith(spec.code):
+            return spec.mult
+    return 1.0
+
+
 def account_analytics(store: RobotStore) -> dict:
-    """Аналитика реальных и виртуальных счетов (без вывода секретов)."""
+    """Аналитика только реальных счетов (без вывода секретов).
+
+    Поле `virtual` оставлено пустым массивом для совместимости старых клиентов:
+    бумажный контур убран 29.11 (ADR).
+    """
     real = []
     for acc in store.list_accounts():
         if not acc.get("enabled", True):
             continue
         if str(acc.get("mode") or "LIVE").upper() == "TEST":
-            continue  # локальные TEST-счета показываются в virtual по инстансам
+            continue
         row = {"id": acc["id"], "label": acc.get("label") or acc["id"],
                "mode": str(acc.get("mode") or "LIVE").lower(),
-               "equity": None, "positions": [],
-               "status": "нет ключа"}
+               "equity": None, "cash": None, "unrealized_profit": None,
+               "positions": [], "status": "нет ключа"}
         try:
             broker = FinamBroker(secret=resolve_secret(acc["key_ref"]),
                                  account=acc["id"])
             data = broker.account(acc["id"])
             row["equity"] = _scalar(data.get("equity"))
-            row["positions"] = [
-                {"symbol": p.get("symbol"),
-                 "qty": _scalar(p.get("quantity")),
-                 "pnl": _scalar(p.get("unrealized_pnl"))}
-                for p in data.get("positions", [])]
+            row["cash"] = _scalar(data.get("cash"))
+            row["unrealized_profit"] = _scalar(data.get("unrealized_profit"))
+            positions = []
+            for p in data.get("positions", []):
+                symbol = str(p.get("symbol") or "")
+                qty = _scalar(p.get("quantity"))
+                price = _scalar(p.get("current_price"))
+                positions.append({
+                    "symbol": symbol, "qty": qty,
+                    "pnl": _scalar(p.get("unrealized_pnl")),
+                    "avg_price": _scalar(p.get("average_price")),
+                    "price": price,
+                    "daily_pnl": _scalar(p.get("daily_pnl")),
+                    # Оценочная рыночная стоимость позиции в ₽.
+                    "value": abs(qty * price * _position_multiplier(symbol)),
+                })
+            row["positions"] = positions
             row["status"] = "ok"
         except Exception as exc:  # noqa: BLE001 — счёт без доступа не роняет панель
             row["status"] = type(exc).__name__
         real.append(row)
-    virtual = []
-    for inst in store.list_instances(mode="paper"):
-        try:
-            rt = store.get_runtime(inst["id"]) or {}
-        except Exception:  # noqa: BLE001
-            rt = {}
-        virtual.append({
-            "id": inst["id"], "mode": "paper",
-            "label": inst.get("note") or inst["id"],
-            "equity": rt.get("equity"), "position": rt.get("position"),
-            "last_price": rt.get("last_price"),
-            "last_decision": rt.get("last_decision") or "",
-        })
-    return {"real": real, "virtual": virtual}
+    return {"real": real, "virtual": []}
 
 
 _ANALYTICS_TTL = 30.0

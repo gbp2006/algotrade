@@ -74,6 +74,10 @@ export function Portfolio() {
     { header: 'Инструмент', cell: ({ row }) => <b>{row.original.symbol}</b> },
     { header: 'Счёт', cell: ({ row }) => row.original.account },
     { header: 'Лоты', cell: ({ row }) => <span className="num">{row.original.qty}</span> },
+    { header: 'Цена', cell: ({ row }) => <span className="num">{row.original.price || '—'}</span> },
+    { header: 'Ср. цена', cell: ({ row }) => <span className="num">{row.original.avgPrice || '—'}</span> },
+    { header: 'Стоимость', cell: ({ row }) => <span className="num">{money(row.original.value)} ₽</span> },
+    { header: 'За день', cell: ({ row }) => <span className="num">{signed(row.original.dailyPnl)} ₽</span> },
     { header: 'PnL', cell: ({ row }) => <span className="num">{money(row.original.pnl)} ₽</span> },
     { header: 'Доля PnL', cell: ({ row }) => (
       <div className="w-24">

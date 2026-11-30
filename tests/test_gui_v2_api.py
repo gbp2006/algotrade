@@ -33,13 +33,12 @@ class TestGuiV2Api(unittest.TestCase):
         self.assertEqual(items[0]["mode"], "paper")
         self.assertEqual(items[0]["status"], "archived")
 
-    def test_account_analytics_virtual(self):
+    def test_account_analytics_has_no_virtual_contour(self):
         self.store.set_runtime("old-bot", {"position": 3, "equity": 203000})
         data = ia.account_analytics(self.store)
         self.assertEqual(data["real"], [])
-        virtual = {x["id"]: x for x in data["virtual"]}
-        self.assertEqual(virtual["old-bot"]["position"], 3)
-        self.assertEqual(virtual["old-bot"]["equity"], 203000)
+        # Поле сохранено для совместимости, но бумажного контура больше нет.
+        self.assertEqual(data["virtual"], [])
 
     def test_logs_aggregate_has_instance_events(self):
         entries = ia.logs_aggregate(self.store)
