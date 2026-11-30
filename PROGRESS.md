@@ -1,17 +1,24 @@
 # PROGRESS — состояние проекта
 
-30.11 вечер: инфраструктура автостарта приведена в порядок и проверена двумя
-ребутами. Канонический WSL — `algo-recover` под `SERVER\zelenytunec`; задача
- «WSL Algo Keepalive» (InteractiveToken, Boot+Logon+каждые 5 мин) поднимает
- дистрибутив, сервисы и portproxy; `.wslconfig` отключает idle-timeout. Панель
- слушает 8080 (drop-in в git), внешне — `192.168.0.230:80`. Comon-tracker
- (`Ubuntu-26.04`) удалён, VHDX сохранён на SERVER. Внезапный ребут WSL и ребут
- Windows прошли: сервисы 4/4, health OK, панель 200, `jobs=34`, заявок нет;
- пропущенные слоты уходят в SKIP без реплея (открытый вопрос). Источники —
- `infra/windows/`, `infra/systemd/algotrading-web.service.d/port.conf`,
- `scripts/start_project.sh`, `docs/how-to.md`. Исторические записи с паролем
- Windows в сессиях помечены как устаревшие; пароль не ротировался по решению
- пользователя.
+30.11 вечер: задача №1 аудита (автостарт/ребут) **закрыта**. Инфраструктура
+автостарта приведена в порядок и проверена двумя ребутами. Канонический WSL —
+`algo-recover` под `SERVER\zelenytunec`; задача «WSL Algo Keepalive»
+(InteractiveToken, Boot+Logon+каждые 5 мин) поднимает дистрибутив, сервисы и
+portproxy; `.wslconfig` отключает idle-timeout. Панель слушает 8080 (drop-in
+в git), внешне — `192.168.0.230:80`. Comon-tracker (`Ubuntu-26.04`) удалён,
+VHDX сохранён на SERVER. Внезапный ребут WSL и ребут Windows прошли: сервисы
+4/4, health OK, панель 200, `jobs=34`, заявок нет; пропущенные слоты уходят
+в SKIP без реплея (открытый вопрос). Источники — `infra/windows/`,
+`infra/systemd/algotrading-web.service.d/port.conf`, `scripts/start_project.sh`,
+`docs/how-to.md`. Пароль Windows по решению пользователя не ротировался;
+исторические экспорты в gitignored `infra/exports/` считать устаревшими,
+секреты в новые файлы не писать.
+
+02.12 — контрольная точка: повторить внезапную перезагрузку WSL по тому же
+чек-листу (`docs/how-to.md`): `wsl -l -v` → `algo-recover Running`, 4 сервиса
+active, health OK, `/login` 200, задача keepalive `LastTaskResult=0`,
+portproxy актуален, заявок нет. Ребут — только по прямому распоряжению
+пользователя.
 
 30.11 09:42: после рестарта WSL web/scheduler/update-live/backup active, health OK
 (`data_date=2026-11-30`, STOP нет), задания `inst:*` исполняются; заявок до 13:50
