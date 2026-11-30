@@ -23,7 +23,7 @@ from fastapi import APIRouter, Depends, HTTPException
 
 from algo import (account_poller, backtest_preview,
                   cash_flow_store, instruments_catalog as catalog,
-                  live_control, robot_library as lib, robot_naming as naming,
+                  live_control, live_events, robot_library as lib, robot_naming as naming,
                   robot_schedule, robot_trade, scheduler,
                   strategy_descriptions as sd, trade_journal as tj)
 from algo.broker import position_ops as pos, registry
@@ -981,6 +981,10 @@ def logs_aggregate(store: RobotStore, limit: int = 80) -> list[dict]:
                         "details": {"problem": p}, "text": p})
     except Exception:  # noqa: BLE001 — битый health не должен ронять лог
         pass
+    for e in live_events.recent(limit=limit):
+        out.append({"ts": e.get("ts") or "", "source": "runner", "details": e,
+                    "text": f"{e.get('status')}: {e.get('reason') or ''} "
+                            f"({e.get('owner') or 'все'})".strip()})
     return sorted(out, key=lambda x: x["ts"], reverse=True)[:limit * 2]
 
 

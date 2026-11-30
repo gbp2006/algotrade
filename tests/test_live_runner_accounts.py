@@ -297,5 +297,19 @@ class TestPerInstanceRun(unittest.TestCase):
                 self.assertEqual(mod.summary_path("").name, "live_run.json")
 
 
+    def test_early_exit_is_recorded_and_summarized(self):
+        args = SimpleNamespace(day="2026-11-30", instance="r1")
+        with mock.patch.object(mod.live_events, "record") as record, \
+             mock.patch.object(mod, "write_summary") as summary:
+            rc = mod.early_exit(args, "no_service_key", "нет ключа для баров",
+                                robots=["r1"])
+        self.assertEqual(rc, 2)
+        record.assert_called_once()
+        self.assertEqual(record.call_args.args[1:], ("r1", "no_service_key",
+                                                     "нет ключа для баров"))
+        summary.assert_called_once()
+        self.assertEqual(summary.call_args.args[2], {"no_service_key": 1})
+
+
 if __name__ == "__main__":
     unittest.main()

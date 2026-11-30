@@ -1,7 +1,7 @@
 // Чистые расчёты для «Портфель и обзор». Только живые счета и боевой журнал:
 // бумажный контур убран 29.11, поэтому virtual/TEST в расчётах не участвуют.
 
-import type { Analytics, Health, Robot } from './types';
+import type { Analytics, Health, LogItem, Robot } from './types';
 
 export interface PositionRow {
   symbol: string;
@@ -102,6 +102,7 @@ export function portfolioAlerts(input: {
   journal: Record<string, unknown>[] | undefined;
   analytics: Analytics | undefined;
   robots: Robot[];
+  logs?: LogItem[];
 }): PortfolioAlert[] {
   const out: PortfolioAlert[] = [];
   const add = (alert: PortfolioAlert) => {
@@ -127,6 +128,12 @@ export function portfolioAlerts(input: {
     ['rejected', 'error', 'uncertain'].includes(str(x.status))).slice(0, 5)) {
     add({ id: `order:${str(r.client_id)}`, severity: str(r.status) === 'uncertain' ? 'critical' : 'warning',
       title: `Заявка ${str(r.status)}`, detail: `${str(r.symbol)}: ${str(r.reason).slice(0, 140)}` });
+  }
+  for (const e of (input.logs ?? []).filter((x) => x.source === 'runner').slice(0, 5)) {
+    const d = e.details ?? {};
+    add({ id: `runner:${str(d.day)}:${str(d.owner)}:${str(d.status)}:${str(d.reason)}`,
+      severity: 'warning', title: `Отказ прогона: ${str(d.status)}`,
+      detail: str(d.reason).slice(0, 140) });
   }
   for (const robot of input.robots.filter((r) => r.status === 'paused' || r.status === 'stopping').slice(0, 5)) {
     add({ id: `robot:${robot.id}`, severity: 'info', title: `Робот на паузе: ${robot.id}`,

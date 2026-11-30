@@ -60,6 +60,9 @@ describe('portfolioView', () => {
         symbol: 'CNY', reason: 'лимит' }],
       analytics,
       robots: [robot('b', 'paused')],
+      logs: [{ ts: '2026-11-30 11:00:00', source: 'runner', text: 'x',
+        details: { day: '2026-11-30', owner: 'r1', status: 'no_service_key',
+          reason: 'нет ключа для баров' } }],
     });
     const titles = alerts.map((a) => a.title);
     expect(titles).toContain('Здоровье системы');
@@ -67,5 +70,6 @@ describe('portfolioView', () => {
     expect(titles.some((t) => t.includes('inst:x:schedule'))).toBe(true);
     expect(titles).toContain('Заявка rejected');
     expect(titles.some((t) => t.includes('Робот на паузе'))).toBe(true);
+    expect(titles.some((t) => t.includes('Отказ прогона'))).toBe(true);
   });
 });

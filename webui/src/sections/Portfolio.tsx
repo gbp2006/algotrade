@@ -41,6 +41,8 @@ export function Portfolio() {
   const journal = useQuery({ queryKey: keys.journal, queryFn: () => api.journal(100), refetchInterval: 30_000 });
   const executions = useQuery({ queryKey: keys.executions,
     queryFn: () => api.tradeExecutions(30), refetchInterval: 60_000 });
+  const logs = useQuery({ queryKey: keys.logs,
+    queryFn: () => api.logs(100), refetchInterval: 60_000 });
 
   const data = analytics.data;
   const metrics = data?.portfolio?.metrics;
@@ -48,8 +50,8 @@ export function Portfolio() {
     () => fundedSummary(data, robots.data ?? []), [data, robots.data]);
   const alerts = useMemo(() => portfolioAlerts({
     health: health.data, runs: runs.data, journal: journal.data,
-    analytics: data, robots: robots.data ?? [],
-  }), [health.data, runs.data, journal.data, data, robots.data]);
+    analytics: data, robots: robots.data ?? [], logs: logs.data?.items,
+  }), [health.data, runs.data, journal.data, data, robots.data, logs.data]);
   const trades = useMemo(() => recentTrades(journal.data), [journal.data]);
   const positions = useMemo(() => positionRows(data), [data]);
   const allocation = useMemo(() => allocationRows(data), [data]);

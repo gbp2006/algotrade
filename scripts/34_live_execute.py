@@ -21,6 +21,7 @@ import sys
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
@@ -41,6 +42,7 @@ from algo.broker.live_guard import (  # noqa: E402
     account_equity, battle_limits, decision_client_id, expiry_allows,
     parse_pricing, price_for, quote_age_sec, reconcile_guard,
 )
+from algo import live_events  # noqa: E402
 from algo import trade_journal as tj  # noqa: E402
 from algo.journal_positions import journal_positions as shared_journal_positions  # noqa: E402
 from algo.portfolio import exposure_of, size_contracts  # noqa: E402
@@ -219,6 +221,19 @@ def write_summary(day, args, counts, settings, plans, notes, fills,
     }, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
+def early_exit(args, status: str, reason: str, *,
+               robots: list[str] | None = None) -> int:
+    """Записать отказ в журнал событий и свежую сводку, вернуть код прогона."""
+    live_events.record(args.day, str(getattr(args, "instance", "") or ""),
+                       status, reason)
+    write_summary(
+        args.day, args, {status: 1},
+        SimpleNamespace(robots={iid: None for iid in (robots or [])}),
+        {}, [reason], [])
+    print(reason)
+    return 2 if status in ("settings_error", "no_service_key") else 0
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="боевой контур (заявки уходят по заданию LIVE-робота)")
     ap.add_argument("--arm", action="store_true",
@@ -235,18 +250,19 @@ def main(argv: list[str] | None = None) -> int:
         try:
             settings = live_settings_from_store()
         except SettingsError as exc:
-            print(f"настройки не прошли проверку: {exc}")
-            return 2
+            return early_exit(args, "settings_error",
+                              f"настройки не прошли проверку: {exc}")
         if settings.empty:
-            print("нет активных live-роботов в store — заявок нет")
-            return 0
+            return early_exit(args, "no_active_robots",
+                              "нет активных live-роботов в store — заявок нет")
 
         owner_id = str(args.instance or "").strip()
         if owner_id:
             mine = settings.robots.get(owner_id)
             if mine is None:
-                print(f"{owner_id}: робот не активен в живом контуре — заявок нет")
-                return 0
+                return early_exit(args, "robot_inactive",
+                                  f"{owner_id}: робот не активен в живом контуре — заявок нет",
+                                  robots=[owner_id])
             # Один прогон = один робот: параллельные задания не строят
             # одинаковые планы и не спорят за один client_id (ADR 29.11).
             settings = replace(settings, robots={owner_id: mine})
@@ -268,8 +284,9 @@ def main(argv: list[str] | None = None) -> int:
         try:
             price_broker = FinamBroker.service()
         except Exception as exc:  # noqa: BLE001 — без данных заявок не будет
-            print(f"нет сервисного ключа для баров — {exc}")
-            return 2
+            return early_exit(args, "no_service_key",
+                              f"нет сервисного ключа для баров — {exc}",
+                              robots=sorted(settings.robots))
         store = RobotStore()
         plans, signal_notes, recorded = collect_signals(
             store, settings, day, price_broker)
@@ -277,6 +294,7 @@ def main(argv: list[str] | None = None) -> int:
         if recorded:
             notes.append(f"персональный журнал: решений {len(recorded)}")
         if not plans:
+            write_summary(day, args, {"noop": 1}, settings, plans, notes, fills)
             print(f"{day}: решений для боевых роботов нет")
             return 0
 
@@ -289,6 +307,7 @@ def main(argv: list[str] | None = None) -> int:
                 note = f"{acc_id}: ключ счёта недоступен — {exc}"
                 notes.append(note)
                 print(note)
+                live_events.record(day, owner_id or acc_id, "account_skip", note)
                 link_decisions(store, symbols, status="skipped", reason=note)
                 continue
             equity = account_equity(broker, acc_id)
@@ -296,6 +315,7 @@ def main(argv: list[str] | None = None) -> int:
                 note = f"{acc_id}: нет equity счёта — заявок нет"
                 notes.append(note)
                 print(note)
+                live_events.record(day, owner_id or acc_id, "account_skip", note)
                 link_decisions(store, symbols, status="skipped", reason=note)
                 continue
             notes.append(f"{acc_id}: equity {equity:.0f} ₽, экспозиции "
@@ -313,6 +333,7 @@ def main(argv: list[str] | None = None) -> int:
                 note = f"{acc_id}: {uncertain} неопределённых заявок — ручная сверка"
                 notes.append(note)
                 print(note)
+                live_events.record(day, owner_id or acc_id, "account_skip", note)
                 link_decisions(store, symbols, status="skipped", reason=note)
                 auto_pause_account(RobotStore(), acc_id, note, notes, broker=broker)
                 paused_accounts.append(acc_id)
@@ -324,6 +345,7 @@ def main(argv: list[str] | None = None) -> int:
                 note = f"{acc_id}: сверка не прошла — {exc}"
                 notes.append(note)
                 print(note)
+                live_events.record(day, owner_id or acc_id, "account_skip", note)
                 link_decisions(store, symbols, status="skipped", reason=note)
                 auto_pause_account(RobotStore(), acc_id, note, notes, broker=broker)
                 paused_accounts.append(acc_id)

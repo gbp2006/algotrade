@@ -15,6 +15,7 @@ const categories = [
   { id: 'orders', label: 'Заявки и сделки' },
   { id: 'instances', label: 'Роботы' },
   { id: 'scheduler', label: 'Планировщик' },
+  { id: 'runner', label: 'Отказы прогона' },
   { id: 'health', label: 'Здоровье и API' },
 ];
 
