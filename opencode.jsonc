@@ -2,6 +2,40 @@
   // ПРОФИЛЬ: work
   "$schema": "https://opencode.ai/config.json",
 
+  "default_agent": "build",
+  "small_model": "openai/gpt-6-luna",
+  "agents": {
+    "build": { "model": "openai/gpt-6.2-sol#medium" },
+    "plan": { "model": "openai/gpt-6.2-astra" },
+    "title": { "model": "openai/gpt-6-luna#none" }
+  },
+
+  // Исключаем шум от артефактов; .git/HEAD нужен для смены ветки.
+  "watcher": {
+    "ignore": [
+      "**/node_modules/**",
+      "**/dist/**",
+      "**/build/**",
+      "**/__pycache__/**",
+      "**/.venv/**",
+      "**/.cache/**",
+      "**/.pytest_cache/**",
+      "**/.mypy_cache/**",
+      "**/.ruff_cache/**",
+      ".git/objects/**",
+      ".git/logs/**",
+      "data/**",
+      "materials/**",
+      "cache/**",
+      "infra/db/*.db*",
+      "**/*.log",
+      "**/*.lock",
+      "**/package-lock.json",
+      "**/skills-lock.json",
+      "**/*.tsbuildinfo"
+    ]
+  },
+
   // Встроенный веб-поиск OpenCode: ключ TAVILY_API_KEY берётся из окружения
   // сервиса (systemd user environment), в конфиг секрет не пишем.
   "websearch": {
@@ -397,6 +431,9 @@
     // Данные рынка — только через скрипты, не инструментами чтения.
     { "action": "read", "resource": "/mnt/DiskD/MOEX/**", "effect": "deny" },
     { "action": "edit", "resource": "/mnt/DiskD/MOEX/**", "effect": "deny" },
+    { "action": "read", "resource": "data/**", "effect": "deny" },
+    { "action": "read", "resource": "materials/**", "effect": "deny" },
+    { "action": "read", "resource": "cache/**", "effect": "deny" },
     { "action": "edit", "resource": "data/**", "effect": "deny" }
   ]
 }
