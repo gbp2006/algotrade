@@ -360,6 +360,9 @@ def parse_index() -> dict[str, dict]:
 
 RE_END_HEAD = re.compile(r"(?m)^#{2,6}\s+(.*Конец:.*)$")
 RE_END_STATUS = re.compile(r"\*\*[\s*]*(решено|отложено|отклонено|в работе)\b[^*]{0,4}\*\*", re.I)
+RE_EXPLICIT_STATUS = re.compile(r"Статус:\s*\*\*([^*\n]+)\*\*", re.I)
+UNFINISHED_STATUSES = {"в работе", "отложено"}
+KNOWN_STATUSES = UNFINISHED_STATUSES | {"решено", "отклонено"}
 
 
 def notes_status_summary(text: str) -> tuple[str, str]:
@@ -370,10 +373,15 @@ def notes_status_summary(text: str) -> tuple[str, str]:
     """
     marks = list(RE_END_HEAD.finditer(text))
     if not marks:
-        return "", ""
-    tail = text[marks[-1].end(): marks[-1].end() + 900]
-    m = RE_END_STATUS.search(tail)
-    status = m.group(1).lower() if m else ""
+        start = re.search(r"(?mi)^Статус:[ \t]+\*\*в работе\*\*", text)
+        return ("в работе" if start else ""), ""
+    tail = re.split(r"(?m)^#{1,6}[ \t]+", text[marks[-1].end():], maxsplit=1)[0]
+    explicit = RE_EXPLICIT_STATUS.search(tail)
+    legacy = RE_END_STATUS.search(tail[:900]) if not explicit else None
+    mark = explicit or legacy
+    status = mark.group(1).strip(" .!").lower() if mark else ""
+    if explicit and status not in KNOWN_STATUSES:
+        status = "неизвестно"
     body = re.sub(r"[`*_>#|]+", " ", tail)
     body = re.split(r"Статус:", body, flags=re.I)[0]
     body = re.sub(r"(?<=[а-яёa-z0-9])\s+([.;,])", r"\1", body)
@@ -392,6 +400,15 @@ def notes_status_summary(text: str) -> tuple[str, str]:
 def effective_status(row) -> str:
     """Статус из notes.md приоритетнее строки INDEX.md (файл — источник правды)."""
     return row["status_notes"] or row["status"] or "неизвестно"
+
+
+def open_plan_tasks(folder: Path) -> list[str]:
+    """Открытые однострочные пункты PLAN.md; прочитаны напрямую для свежего брифа."""
+    try:
+        text = read_text(folder / "PLAN.md")
+    except FileNotFoundError:
+        return []
+    return re.findall(r"(?m)^- \[ \][ \t]+(\S[^\n]*)$", text)
 
 
 def _index_doc(con: sqlite3.Connection, rel: str, size: int, mtime: int) -> tuple[int, int, int, int]:
@@ -1240,12 +1257,24 @@ def check_report() -> dict:
     archived = sorted(d for d in session_dirs - session_index if d[:10] < cutoff)
     missing_dirs = sorted(k for k in session_index if k not in dirs)
 
-    unfinished = []
-    for name in sorted(session_index & session_dirs):
-        notes = base / name / "notes.md"
-        if not notes.exists():
-            continue
-        if index_meta[name]["status"] == "в работе" and not has_end_mark(read_text(notes)):
+    with contextlib.closing(db_connect(readonly=True)) as con:
+        statuses = {
+            r["name"]: effective_status(r)
+            for r in con.execute("SELECT name, status, status_notes FROM project")
+        }
+    unfinished, missing_steps, unknown = [], [], []
+    for name in sorted(session_dirs):
+        folder = base / name
+        notes = folder / "notes.md"
+        status = statuses.get(name)
+        if status is None and notes.exists():
+            status, _ = notes_status_summary(read_text(notes))
+        status = status or "неизвестно"
+        if status not in KNOWN_STATUSES:
+            unknown.append(name)
+        if status in UNFINISHED_STATUSES and not open_plan_tasks(folder):
+            missing_steps.append(name)
+        if status == "в работе" and notes.exists() and not has_end_mark(read_text(notes)):
             unfinished.append(name)
 
     no_md = sorted(
@@ -1262,6 +1291,8 @@ def check_report() -> dict:
         "index_rows_missing_folder": missing_dirs,
         "in_work_without_end": unfinished,
         "session_without_md": no_md,
+        "unfinished_without_next_step": missing_steps,
+        "unknown_status": unknown,
     }
 
 
@@ -1388,7 +1419,7 @@ def render_index(write: bool = False, refresh: bool = True) -> tuple[str, int, i
         note_change(name, line)
     # «Незавершённые» не подчиняются архиву: отложенное дело актуально в любом возрасте
     for r in rows:
-        if effective_status(r) not in ("в работе", "отложено"):
+        if effective_status(r) not in UNFINISHED_STATUSES:
             continue
         line, _ = line_for(r["name"], allow_old=True)
         if line:
@@ -1470,9 +1501,11 @@ def cmd_check(args) -> int:
     block("Строки INDEX.md без папки", r["index_rows_missing_folder"])
     block('«В работе» без записи «Конец:»', r["in_work_without_end"])
     block("Сессии без markdown вообще", r["session_without_md"])
+    block("Темы в работе или отложенные без следующего шага", r["unfinished_without_next_step"])
+    block("Темы с нераспознанным статусом", r["unknown_status"])
     print(f"\nАрхивных папок вне INDEX (ожидаемо): {len(r['archived_not_listed'])}")
     if not any([r["folders_missing_in_index"], r["index_rows_missing_folder"],
-                r["in_work_without_end"], r["session_without_md"]]):
+                 r["session_without_md"], r["unfinished_without_next_step"], r["unknown_status"]]):
         print("Расхождений нет.")
     return 0
 
@@ -1593,7 +1626,7 @@ def cmd_reference(args) -> int:
 
 
 def brief(full: bool = False) -> str:
-    """Стартовый бриф ≤1,5 КБ: незавершённые, последние сессии, одно предупреждение.
+    """Стартовый бриф: открытые действия, темы для разбора и последние итоги.
 
     Сжатый REFERENCE — только по флагу full (или командой `reference <раздел>`):
     при обычном старте он дублирует файл, который читается точечно.
@@ -1601,38 +1634,59 @@ def brief(full: bool = False) -> str:
     ensure_fresh()
     con = db_connect(readonly=True)
     rows = con.execute(
-        """SELECT name, status, status_notes, summary, summary_notes, started, ndocs
+        """SELECT name, status, status_notes, summary, summary_notes
              FROM project WHERE name LIKE '2%' ORDER BY started DESC, name DESC"""
     ).fetchall()
 
-    def eff(r) -> str:
-        return effective_status(r)
-
     def short(r, n: int) -> str:
-        text = (r["summary"] or r["summary_notes"] or "").strip()
+        text = (r["summary_notes"] or r["summary"] or "").strip()
         return text[:n] + ("…" if len(text) > n else "")
 
-    unfinished = [r for r in rows if eff(r) in ("в работе", "отложено")]
-    recent = [r for r in rows if eff(r) not in ("в работе", "отложено")][:3]
+    tasks = []
+    for path in sorted(SESSIONS.glob("*/PLAN.md"), reverse=True):
+        if SESSION_NAME_RE.match(path.parent.name) and not path.parent.is_symlink():
+            plan = path.relative_to(ROOT)
+            tasks.extend(f"- {task.strip()} (`{plan}`)" for task in open_plan_tasks(path.parent))
 
-    lines = [f"## Незавершённые ({len(unfinished)})"]
-    for r in unfinished:
-        lines.append(f"- {r['name']} [{eff(r)}] {short(r, 90)}")
-    if not unfinished:
-        lines.append("- нет")
+    lines = []
 
-    lines.append(f"\n## Последние ({len(recent)})")
+    def section(title: str, items: list[str], limit: int) -> None:
+        lines.append(f"## {title} ({len(items)})")
+        lines.extend((items if full else items[:limit]) or ["- нет"])
+        if not full and len(items) > limit:
+            lines.append(f"- ещё {len(items) - limit}: `memory_brief(full=true)` / `brief --full`")
+        lines.append("")
+
+    report = check_report()
+    by_name = {row["name"]: row for row in rows}
+
+    def missing_step(name: str) -> str:
+        row = by_name.get(name)
+        if row:
+            return f"- {name} [{effective_status(row)}] {short(row, 90)}"
+        return f"- `{SESSIONS.relative_to(ROOT) / name / 'notes.md'}`"
+
+    section("Открытые действия", tasks, 5)
+    section("Незавершённые без следующего шага", [
+        missing_step(name) for name in reversed(report["unfinished_without_next_step"])
+    ], 3)
+    section("Требуют разбора статуса", [
+        f"- `{SESSIONS.relative_to(ROOT) / name / 'notes.md'}`"
+        for name in reversed(report["unknown_status"])
+    ], 3)
+
+    recent = [r for r in rows if effective_status(r) in ("решено", "отклонено")][:3]
+    lines.append(f"## Последние ({len(recent)})")
     for r in recent:
-        lines.append(f"- {r['name']} [{eff(r)}] {short(r, 70)}")
+        lines.append(f"- {r['name']} [{effective_status(r)}] {short(r, 70)}")
 
-    r = check_report()
     warns = []
-    if r["folders_missing_in_index"]:
-        warns.append(f"{len(r['folders_missing_in_index'])} папок вне INDEX")
-    if r["in_work_without_end"]:
-        warns.append(f"{len(r['in_work_without_end'])} «в работе» без финальной записи")
-    if r["index_rows_missing_folder"]:
-        warns.append(f"{len(r['index_rows_missing_folder'])} строк INDEX без папки")
+    if report["folders_missing_in_index"]:
+        warns.append(f"{len(report['folders_missing_in_index'])} папок вне INDEX")
+    if report["index_rows_missing_folder"]:
+        warns.append(f"{len(report['index_rows_missing_folder'])} строк INDEX без папки")
+    if report["session_without_md"]:
+        warns.append(f"{len(report['session_without_md'])} сессий без Markdown")
     lines.append("\nВнимание: " + ("; ".join(warns) if warns else "расхождений нет"))
 
     if full:
@@ -1789,12 +1843,13 @@ TOOLS = [
         "name": "memory_brief",
         "description": (
             "Стартовый бриф сессии вместо чтения INDEX.md и REFERENCE.md целиком: "
-            "незавершённые проекты, последние сессии, сжатое «живое» из REFERENCE, "
-            "предупреждения проверки. ~1-2 КБ."
+            "открытые действия из PLAN.md, темы для разбора статуса и последние итоги."
         ),
         "inputSchema": {
             "type": "object",
-            "properties": {"full": {"type": "boolean", "description": "Плюс сжатый REFERENCE"}},
+            "properties": {
+                "full": {"type": "boolean", "description": "Все действия и темы для разбора, плюс сжатый REFERENCE"}
+            },
         },
     },
     {
@@ -1873,7 +1928,7 @@ TOOLS = [
     },
     {
         "name": "memory_check",
-        "description": "Проверка расхождений INDEX.md и файлов: папки без строки, строки без папки, «в работе» без «Конец:», сессии без notes.md.",
+        "description": "Диагностика INDEX.md: расхождения, темы без следующего шага, нераспознанные статусы.",
         "inputSchema": {"type": "object", "properties": {}},
     },
     {
@@ -2098,7 +2153,7 @@ def main(argv: list[str]) -> int:
     ix.set_defaults(func=cmd_index_sync)
 
     bf = sub.add_parser("brief", help="стартовый бриф сессии")
-    bf.add_argument("--full", action="store_true", help="плюс сжатый REFERENCE")
+    bf.add_argument("--full", action="store_true", help="все действия и темы для разбора, плюс сжатый REFERENCE")
     bf.set_defaults(func=cmd_brief)
 
     lk = sub.add_parser("lookup", help="один вызов: события + фрагменты + сущности")

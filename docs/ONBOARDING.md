@@ -112,6 +112,7 @@ cd webui && npm test     # Vitest
 cd webui && npm run build# сборка в webui/dist
 ./run.sh check-ui       # headless: 7 разделов, вкладки, правка счёта, deep-link, 0 ошибок JS
                         # (с паролем: ALGO_UI_USER=admin ALGO_UI_PASSWORD=... ./run.sh check-ui)
+./infra/db/memory.py brief --full  # все открытые действия с путями к PLAN.md
 ./run.sh panel-auth     # НА WSL, один раз: интерактивно задать пароль входа (логин admin)
 ./scripts/deploy_wsl.sh --apply --restart                # выкладка на WSL; рестарт web и scheduler
 ./run.sh start-project   # НА WSL: PG → миграция → systemd → HTTP-проверка
@@ -195,4 +196,3 @@ mtime — иначе сервер поднимает старый байткод
 - Не запускать панели/сервисы на десктопе — только код/тесты. Любая правка
   (баг, фича, hotfix) обязательно коммитится, пушится и выкладывается на WSL;
   «написал и забыл выложить» — незавершённая работа.
-

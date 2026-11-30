@@ -11,13 +11,16 @@ description: Работа с индексом истории песочницы 
 
 ## Порядок обращения
 
-1. `./infra/db/memory.py brief` — незавершённые, последние сессии (~2 КБ).
+1. `./infra/db/memory.py brief` — открытые пункты `PLAN.md` при любом
+   статусе темы, незавершённые без плана, неясные статусы и последние итоги.
+   `brief --full` / `memory_brief(full=true)` — все открытые пункты.
 2. `./infra/db/memory.py lookup "<вопрос>"` — события + фрагменты + сущности.
 3. `./infra/db/memory.py search "<слова>" [--gist]` — точный поиск / только пути.
 4. `./infra/db/memory.py outline <папка-сессии>` → точечный `read` диапазона.
 5. `./infra/db/memory.py entity <IP|домен|путь|инструмент>` — где упоминалось.
 6. `./infra/db/memory.py timeline --since YYYY-MM-DD` — хронология событий.
-7. `./infra/db/memory.py check` — расхождения INDEX.md и папок.
+7. `./infra/db/memory.py check` — расхождения INDEX.md и папок, темы без
+   следующего шага и нераспознанные статусы.
 
 MCP-эквиваленты: `memory_brief`, `memory_lookup`, `memory_search`,
 `memory_context`, `memory_outline`, `memory_reference`, `memory_project`,

@@ -94,7 +94,7 @@ def index_guard() -> tuple[str, list[str], list[str]]:
             state = "ошибка проверки"
     problems = [k for k in (
         "folders_missing_in_index", "index_rows_missing_folder",
-        "in_work_without_end", "session_without_md",
+        "session_without_md",
     ) if report.get(k)]
     if problems:
         run(["./infra/db/memory.py", "build", "--force"], timeout=180)
@@ -109,6 +109,7 @@ def index_guard() -> tuple[str, list[str], list[str]]:
         problems = [k for k in (
             "folders_missing_in_index", "index_rows_missing_folder", "session_without_md",
         ) if report.get(k)]
+    problems.extend(k for k in ("unfinished_without_next_step", "unknown_status") if report.get(k))
     # В индекс algo не должны попадать сессии/документы песочницы `oc`.
     bad: list[str] = []
     db = ROOT / "infra/db/memory.db"

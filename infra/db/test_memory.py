@@ -290,6 +290,46 @@ def check_search_and_check(c: Case) -> None:
     assert p.returncode == 0 and p.stdout.strip(), "check должен вернуть JSON"
 
 
+def check_handoff(c: Case) -> None:
+    def session(slug: str, notes: str) -> Path:
+        folder = c.root / "sessions" / f"2026-11-30_10-00_{slug}"
+        folder.mkdir(parents=True)
+        (folder / "notes.md").write_text(f"# Тема\n\n{notes}\n", encoding="utf-8")
+        return folder
+
+    closed = session(
+        "closed", "### 10:00 — Конец: итог\n\n"
+        + "**отложено** одно действие. " + FILLER * 20 + "\nСтатус: **решено**.",
+    )
+    plan = closed / "PLAN.md"
+    plan.write_text("# План\n\n- [ ] Сверить отчёт; после обновления; `notes.md`\n"
+                    "- [x] Прочитать отчёт\n", encoding="utf-8")
+    legacy = session("legacy", "### 10:05 — Конец: итог\n\n**отложено** до получения отчёта.")
+    unknown = session("unknown", "### 10:05 — Конец: итог\n\nНет статуса.\n\n"
+                      "### 10:06 — Пример\n\nСтатус: **решено**.")
+    active = session("active", "Статус: **в работе**.")
+    (active / "PLAN.md").write_text(
+        "# План\n\n" + "\n".join(f"- [ ] Открытый пункт {i}" for i in range(1, 7)),
+        encoding="utf-8",
+    )
+    c.build()
+
+    report = json.loads(c.run("--json", "check").stdout)
+    assert report["unfinished_without_next_step"] == [legacy.name], report
+    assert report["unknown_status"] == [unknown.name], report
+    assert report["in_work_without_end"] == [active.name], report
+    brief = c.run("brief").stdout
+    assert "Открытые действия (7)" in brief and "ещё 2" in brief, brief
+    assert "Сверить отчёт" in brief and f"{closed.name}/PLAN.md" in brief, brief
+    assert "Прочитать отчёт" not in brief and f"{closed.name} [решено]" in brief, brief
+    assert f"{legacy.name} [отложено]" in brief and f"{unknown.name}/notes.md" in brief, brief
+    assert "Открытый пункт 6" in c.run("brief", "--full").stdout
+
+    plan.write_text(plan.read_text(encoding="utf-8").replace("[ ]", "[x]"), encoding="utf-8")
+    brief = c.run("brief", "--full").stdout
+    assert "Открытые действия (6)" in brief and "Сверить отчёт" not in brief, brief
+
+
 def main() -> int:
     # тесты всегда пишут в свою базу, не в рабочую
     os.environ["OC_MEMORY_DB"] = "infra/db/test.db"
@@ -306,6 +346,7 @@ def main() -> int:
         ("остатки убитой сборки", check_stale_tmp_cleanup),
         ("INDEX без дублей", check_index_no_duplicates),
         ("поиск, фильтры, check", check_search_and_check),
+        ("передача открытых действий между сессиями", check_handoff),
     ]
     failed = 0
     for name, fn in cases:

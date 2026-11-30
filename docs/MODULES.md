@@ -97,6 +97,8 @@
 
 | Часть | Роль | Входы → выходы, сайд-эффекты | Зависимости | Тесты |
 |---|---|---|---|---|
+| `infra/db/memory.py`, `.opencode/commands/mem.md`, `.opencode/commands/sync.md` | Индекс истории и передача работы | `notes.md` → статус и история; открытые `- [ ]` из `PLAN.md` → CLI/MCP-бриф независимо от статуса; `check` → темы без следующего шага и неизвестные статусы; обновляет производные SQLite и `INDEX.md` | Markdown, SQLite FTS5 | `infra/db/test_memory.py` |
+| `scripts/94_context_cleanup.py` | Уборка контекста и проверка индекса | `memory check` → расхождения для пересборки, пункты передачи и статусы для ручного разбора | OpenCode API, `infra/db/memory.py` | `infra/db/test_memory.py` (контракт `check`) |
 | `infra/db/schema_timescale.sql` | Целевая DDL PG: NUMERIC-поля, append-only, уникальные ключи, гипертаблицы при наличии расширения | SQL → таблицы; к рабочей SQLite не применяется | PostgreSQL | `test_timescale_schema.py` |
 | `infra/systemd/algotrading-*.service|timer` | Оставшиеся юниты WSL — web, scheduler, update-live, backup + override планировщика | запуск панели, заданий роботов, добора баров и бэкапа по расписанию МСК; установка в `/etc/systemd/system/` вручную, деплой копирует только источники | systemd, `run.sh`, `scripts/10b/95` | `test_watchdog.py`, проверка на WSL; описание — `infra/systemd/README.md` |
 | `infra/systemd/algotrading-web.service.d/port.conf` | Drop-in панели на `:8080` (`:80` занят Caddy соседнего WSL) | копируется `start_project.sh` в `/etc/systemd/system/...`; без него базовый юнит поднимает `:80` и уходит в crash-loop | systemd, Windows portproxy | ребут WSL/Windows 30.11, `curl 127.0.0.1:8080/login` → 200 |
