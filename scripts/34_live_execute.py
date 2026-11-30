@@ -35,6 +35,7 @@ from algo.broker.execution import (  # noqa: E402
     ExecutionError, Order, OrderGateway, positions_from_response,
 )
 from algo.broker.finam import FinamBroker  # noqa: E402
+from algo.broker.order_cancel import cancel_account_orders  # noqa: E402
 from algo.broker.secrets import resolve_secret  # noqa: E402
 from algo.broker.live_guard import (  # noqa: E402
     account_equity, battle_limits, decision_client_id, expiry_allows,
@@ -149,12 +150,14 @@ def sync_live_runtime(store, updates: list[dict]) -> list[str]:
 
 
 def auto_pause_account(store: RobotStore, account: str, reason: str,
-                       notes: list[str]) -> None:
-    """Авария счёта: пауза его торговых роботов, чужие счета и фонд не трогаем.
+                       notes: list[str], broker: object | None = None) -> None:
+    """Авария счёта: пауза его роботов и отмена их активных заявок.
 
     Файлового STOP нет: причина видна в events робота и в сводке прогона,
     снять паузу пользователь может обычным «Старт» после сверки (ADR 29.11).
+    Отмена заявок (ADR 30.11) не трогает фонд, чужие счета и резервации.
     """
+    paused: set[str] = set()
     try:
         for inst in store.list_instances(mode="live", status="active"):
             if str(inst.get("account") or "") != str(account):
@@ -162,9 +165,20 @@ def auto_pause_account(store: RobotStore, account: str, reason: str,
             if str(inst.get("spec_id") or "") == "money_market":
                 continue  # продажа паёв уменьшает риск — её не выключаем
             robot_trade.stop(store, str(inst["id"]), reason=reason, actor="runner")
+            paused.add(str(inst["id"]))
             notes.append(f"{inst['id']}: авто-пауза — {reason}")
     except Exception as exc:  # noqa: BLE001 — авария не должна ронять прогон
         notes.append(f"{account}: авто-пауза недоступна ({type(exc).__name__})")
+    if broker is None or not paused:
+        return
+    try:
+        out = cancel_account_orders(broker, account, paused, csv_path=LIVE)
+        if out["cancelled"]:
+            notes.append(f"{account}: отменено заявок: {len(out['cancelled'])}")
+        for detail in out["failed"] + out["skipped"]:
+            notes.append(f"{account}: отмена заявки: {detail}")
+    except Exception as exc:  # noqa: BLE001 — отмена не должна ронять паузу
+        notes.append(f"{account}: отмена заявок недоступна ({type(exc).__name__})")
 
 
 def tick_for(symbol: str) -> float:
@@ -288,7 +302,7 @@ def main(argv: list[str] | None = None) -> int:
                 note = f"{acc_id}: {uncertain} неопределённых заявок — ручная сверка"
                 notes.append(note)
                 print(note)
-                auto_pause_account(RobotStore(), acc_id, note, notes)
+                auto_pause_account(RobotStore(), acc_id, note, notes, broker=broker)
                 paused_accounts.append(acc_id)
                 continue
             try:
@@ -298,7 +312,7 @@ def main(argv: list[str] | None = None) -> int:
                 note = f"{acc_id}: сверка не прошла — {exc}"
                 notes.append(note)
                 print(note)
-                auto_pause_account(RobotStore(), acc_id, note, notes)
+                auto_pause_account(RobotStore(), acc_id, note, notes, broker=broker)
                 paused_accounts.append(acc_id)
                 continue
             if issues:

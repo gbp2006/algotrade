@@ -44,6 +44,23 @@ class TestJournalPositions(unittest.TestCase):
         self.assertEqual(model, {"CNYRUBF@RTSX": -1})
         self.assertEqual(uncertain, 1)
 
+    def test_cancelled_order_keeps_partial_execution(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "live.csv"
+            base = {"ts": "2026-11-30T13:50:00", "client_id": "r:cancel",
+                    "client_order_id": "c-cancel", "order_id": "1",
+                    "config": "r", "symbol": "CNYRUBF@RTSX", "side": "buy",
+                    "qty": 3, "price": 12.3, "multiplier": 1000.0, "status": "cancelled",
+                    "reason": "", "response": "", "pricing": "marketable",
+                    "order_type": "limit", "account": "A1"}
+            with path.open("w", newline="", encoding="utf-8") as f:
+                w = csv.DictWriter(f, fieldnames=tj.FIELDS)
+                w.writeheader()
+                w.writerow(base)
+            with mock.patch.object(tj, "executed_qty", return_value=2):
+                model, uncertain = journal_positions("A1", path)
+        self.assertEqual((model, uncertain), ({"CNYRUBF@RTSX": 2}, 0))
+
     def test_missing_journal_is_empty_model(self):
         with tempfile.TemporaryDirectory() as tmp:
             model, uncertain = journal_positions("A1", Path(tmp) / "live.csv")

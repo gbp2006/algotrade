@@ -30,13 +30,17 @@ def journal_positions(account: str,
             status = r.get("status")
             if status == "uncertain":
                 uncertain += 1
-            # sent-заявки становятся filled: они всё ещё входят в модель,
-            # иначе следующая сверка вызовет ложную авто-паузу.
-            if status not in ("sent", "filled", "partial") or not r.get("symbol"):
+            # sent-заявки становятся filled, отменённые с частичным исполнением
+            # остаются в модели по фактическому количеству из `trades`: иначе
+            # следующая сверка вызовет ложную авто-паузу (ADR 30.11).
+            if status not in ("sent", "filled", "partial", "cancelled") \
+                    or not r.get("symbol"):
                 continue
             qty = int(float(r.get("qty") or 0))
-            if status in ("filled", "partial"):
+            if status in ("filled", "partial", "cancelled"):
                 executed = tj.executed_qty(r.get("client_order_id") or "")
+                if status == "cancelled" and not executed:
+                    continue
                 if executed:
                     qty = executed
             signed = qty if r.get("side") == "buy" else -qty

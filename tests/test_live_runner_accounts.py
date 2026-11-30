@@ -139,6 +139,7 @@ class TestAccountIsolation(unittest.TestCase):
         self.assertEqual(FakeGateway.seen, [])  # заявка не ушла
         pause.assert_called_once()
         self.assertEqual(pause.call_args.args[1], "A2")
+        self.assertIsNotNone(pause.call_args.kwargs.get("broker"))  # отмена заявок
         self.assertEqual(data["paused"], ["A2"])
 
     def test_partial_fill_is_caught_up_with_new_client_id(self):
