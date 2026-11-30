@@ -138,9 +138,34 @@ cd ~/algotrading
 `algotrading-update-live.timer` (каждые 10 минут) и `algotrading-backup.timer` (03:00).
 Учебные таймеры `daily`/`morning`/`friday`/`channel`/`shadow` удалены (ADR 29.11):
 учебные прогоны идут на десктопе. Логи — в `results/`.
-Управлять можно только из root: `wsl -u root` на Windows (или через WinRM).
+Панель слушает `8080` (drop-in `infra/systemd/algotrading-web.service.d/port.conf`):
+`80/443` на хосте заняты Caddy соседнего дистрибутива. Управлять можно только
+из root: `wsl -u root` на Windows (или через WinRM).
 
-Проверка после перезагрузки Windows: задача «WSL Algo Boot» поднимает WSL и sshd.
+### Автозапуск после перезагрузки (проверено ребутами 30.11)
+
+Канонический дистрибутив — **`algo-recover` под Windows-учёткой `SERVER\zelenytunec`
+(«Зелёный тунец»)**. WSL-дистрибутивы регистрируются на пользователя, поэтому
+задача под `SYSTEM` не работает (`WSL_E_DISTRO_NOT_FOUND`). Цепочка:
+
+1. Windows: `AutoAdminLogon=1`, `DefaultUserName=zelenytunec` — сессия входит сама.
+2. Задача «WSL Algo Keepalive» (источники в `infra/windows/`) под
+   `SERVER\zelenytunec`, `InteractiveToken`/Highest, триггеры AtStartup + AtLogOn
+   + повтор каждые 5 мин, `StartWhenAvailable`. Скрипт поднимает дистрибутив,
+   сервисы и пересчитывает portproxy: `2222 → <ip>:22`, `192.168.0.230:80 → <ip>:8080`.
+   Старая задача «WSL Algo Boot» (SYSTEM) отключена.
+3. `C:\Users\zelenytunec\.wslconfig`: `instanceIdleTimeout=-1`, `vmIdleTimeout=-1`
+   — иначе WSL 2.7 выключает дистрибутив через 15–60 с после закрытия канала.
+4. Внутри WSL systemd-юниты `enabled`; рестарт планировщика оставляет слоты
+   без реплея — это известный открытый вопрос.
+
+Проверка после ребута: `ssh SERVER 'wsl -l -v'` → `algo-recover Running`;
+`ssh wsl-algo 'systemctl is-active ...'` → четыре `active`;
+`curl http://192.168.0.230/login` → 200 (редирект на форму входа);
+`curl -H 'Authorization...' http://192.168.0.230/api/health` → OK.
+
+Comon-tracker (`Ubuntu-26.04`) удалён с SERVER 30.11; резервная копия его VHDX —
+`C:\Users\zelenytunec\wsl\backup\ubuntu-26-04-2026-11-30.vhdx` (24 ГБ).
 
 ## Финам: счёт и торговля
 

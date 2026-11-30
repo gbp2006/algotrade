@@ -44,7 +44,7 @@ FILES=(
   webui/dist/index.html webui/dist/assets/*
   docs/*.md docs/strategies/*.md docs/sources/*.md
   infra/db/memory.py infra/db/schema.sql infra/db/schema_timescale.sql infra/systemd/*.service infra/systemd/*.timer
-  infra/systemd/*.service.d/* infra/systemd/*.conf infra/logrotate/*
+  infra/systemd/*.service.d/* infra/systemd/*.conf infra/logrotate/* infra/windows/*.ps1 infra/windows/.wslconfig
 )
 
 # Защита от случайного попадания секретов и состояния в выгрузку.

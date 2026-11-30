@@ -6,7 +6,8 @@ channel) и теневой прогон (shadow) сняты — в репози�
 
 | Юнит | Расписание (МСК) | Что делает |
 |---|---|---|
-| `algotrading-web.service` | всегда | панель uvicorn `:80` |
+| `algotrading-web.service` | всегда | панель uvicorn `:8080` ( `:80` занят Caddy соседнего WSL-дистрибутива; внешне — через Windows portproxy) |
+| `algotrading-web.service.d/port.conf` | — | drop-in: очищает `ExecStart` и переводит панель на `:8080`; без него `start_project.sh` вернёт `:80` и панель упадёт |
 | `algotrading-scheduler.service` | всегда | внутренний планировщик заданий `inst:*`; в репозитории `ALGO_SCHEDULER_MODE=robots` |
 | `algotrading-scheduler.service.d/override.conf` | — | на WSL старые флаги `SHADOW=0`, `ONLY_ROBOTS=1` дают тот же режим `robots` |
 | `algotrading-update-live.timer` | каждые 10 мин | добор баров Финама (`10b_append_finam.py`) |
@@ -18,6 +19,8 @@ channel) и теневой прогон (shadow) сняты — в репози�
 ```bash
 sudo cp infra/systemd/algotrading-*.service infra/systemd/algotrading-*.timer /etc/systemd/system/
 sudo cp infra/systemd/algotrading-scheduler.service.d/override.conf /etc/systemd/system/algotrading-scheduler.service.d/
+sudo mkdir -p /etc/systemd/system/algotrading-web.service.d
+sudo cp infra/systemd/algotrading-web.service.d/port.conf /etc/systemd/system/algotrading-web.service.d/
 sudo systemctl daemon-reload
 sudo systemctl enable --now algotrading-update-live.timer algotrading-backup.timer
 ```

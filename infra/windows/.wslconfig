@@ -1,0 +1,9 @@
+# Копия C:\Users\zelenytunec\.wslconfig на SERVER (владелец канонического
+# algo-recover). Без этих двух настроек WSL 2.7 сам выключает дистрибутив
+# через 15 с после закрытия последнего канала (instanceIdleTimeout) и
+# через 60 с после остановки последнего VM (vmIdleTimeout) — 30.11 это остановило панель.
+[general]
+instanceIdleTimeout=-1
+
+[wsl2]
+vmIdleTimeout=-1

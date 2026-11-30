@@ -95,6 +95,8 @@ curl http://192.168.0.230/api/health
 Адреса на WSL:
 - GUI: `http://192.168.0.230/` (вход по логину `admin` и паролю, заданному на WSL
   командой `./run.sh panel-auth`; флаг «Запомнить меня» хранит cookie год;
+  внутри WSL панель слушает `http://127.0.0.1:8080/`, внешне — через Windows
+  portproxy; автостарт WSL описан в `docs/how-to.md`, источники — `infra/windows/`;
   `check-ui` берёт логин/пароль из `ALGO_UI_USER`/`ALGO_UI_PASSWORD`). Прямые ссылки всех семи разделов
   `/portfolio`, `/charts`, `/library`, `/robots`, `/accounts`,
   `/history`, `/logs`, а также `/ui/...` отдают тот же React);
