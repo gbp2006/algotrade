@@ -348,7 +348,8 @@ class TestApiViews(unittest.TestCase):
             self.skipTest("исходники UI не входят в whitelist деплоя WSL")
         src = path.read_text(encoding="utf-8")
         self.assertIn("Мои роботы", src)
-        self.assertIn("Прогон сейчас", src)
+        self.assertNotIn("Прогон сейчас", src)  # ручного запуска нет
+        self.assertNotIn("Повторить", src)  # реплей удалён
         self.assertIn("сигнал:", src)  # живой робот показывает источник сигнала
         self.assertNotIn("Проверить бой", src)
         self.assertNotIn("dry-run", src)

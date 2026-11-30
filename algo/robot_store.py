@@ -783,6 +783,13 @@ class RobotStore:
                 return None
             return int(cur.lastrowid)
 
+    def get_run(self, run_id: int) -> dict | None:
+        """Одна запись журнала запусков (чтение)."""
+        with self._conn() as c:
+            row = c.execute("SELECT * FROM scheduler_runs WHERE id=?",
+                            (int(run_id),)).fetchone()
+            return dict(row) if row else None
+
     def finish_run(self, run_id: int, status: str, detail: str = "",
                    attempts: int = 0) -> None:
         with self._conn() as c:

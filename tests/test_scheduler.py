@@ -199,6 +199,28 @@ class TestScheduler(unittest.TestCase):
         env = run.call_args.kwargs["env"]
         self.assertEqual(env["ALGO_JOB_OWNER"], "r1")
 
+    def test_no_manual_replay_or_catchup_for_live(self):
+        """Пропущенные слоты реальной торговли не повторяются ни автоматически, ни вручную.
+
+        Автоматический catch-up запрещён (нет catchup_template или игнорируется),
+        функции replay_run/reclaim_run удалены. Только следующий слот по расписанию.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp = Path(tmp)
+            store = RobotStore(tmp / "robots.db")
+            store.init_db()
+            store.upsert_job({"id": "inst:r1:schedule", "owner": "r1",
+                              "command": "./run.sh live-run"})
+            rid = store.claim_run("inst:r1:schedule", "2026-11-30 18:10")
+            store.finish_run(rid, "skipped", "нет catchup_template")
+            # replay_run функция удалена — проверяем, что её нет
+            self.assertFalse(hasattr(sch, "replay_run"))
+            # reclaim_run метод удалён из RobotStore
+            self.assertFalse(hasattr(store, "reclaim_run"))
+            # Слот остаётся skipped, повторного запуска нет
+            run_row = store.get_run(rid)
+            self.assertEqual(run_row["status"], "skipped")
+
 
 if __name__ == "__main__":
     unittest.main()

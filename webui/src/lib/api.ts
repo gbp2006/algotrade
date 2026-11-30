@@ -137,10 +137,7 @@ export const api = {
     mode: string;
   }>('/api/trading/toggle', { enabled }),
 
-  // Боевой контур: ручной прогон, состояние, заявки.
-  liveRun: () => post<{
-    ok: boolean; stdout: string; summary: Record<string, unknown>;
-  }>('/api/live-run', {}),
+  // Реальная торговля: состояние, заявки.
   liveState: () => get<Record<string, unknown>>('/api/live-state'),
   liveOrders: () => get<Record<string, unknown>[] | { items: Record<string, unknown>[] }>('/api/live-orders'),
   closeAll: (account: string) => post<{

@@ -71,11 +71,6 @@ export function Robots() {
   });
 
   const refreshAll = () => void queryClient.invalidateQueries();
-  const liveRun = useMutation({
-    mutationFn: () => api.liveRun(),
-    onSuccess: (data) => { setNotice(data.stdout || 'прогон завершён'); refreshAll(); },
-    onError: (error) => setNotice(`Ошибка прогона: ${error.message}`),
-  });
   const schedulerMut = useMutation({
     mutationFn: ({ action, id }: { action: 'create' | 'delete'; id?: string }) =>
       action === 'create'
@@ -225,18 +220,6 @@ export function Robots() {
             <DataTable data={rows} columns={columns} sortable columnToggle searchable
               storageKey="robots" maxHeight="none" empty="Роботов нет — добавьте идею из Библиотеки" />
           </Card>
-          <Card title="Прогон боя вручную">
-            <button className="btn-danger" disabled={liveRun.isPending}
-              onClick={() => {
-                if (window.confirm('Отправить реальные заявки одним прогоном по решениям за сегодня?'))
-                  liveRun.mutate();
-              }}>Прогон сейчас</button>
-            <p className="mt-2 text-[11px] text-muted">
-              Разовый прогон вне расписания: заявки уходят только по активному роботу на счёте LIVE
-              и включённому заданию. Сводка — в <code>results/live_run.json</code>. Постоянная торговля
-              и STOP — в верхней строке панели, заявки брокера — в разделе «Торговля и графики».
-            </p>
-          </Card>
         </TabPanel>
 
         <TabPanel value="schedule">
@@ -271,6 +254,10 @@ export function Robots() {
                   { header: 'Детали', cell: ({ row }) => String(row.original.detail ?? '').slice(0, 120) },
                 ]}
                 empty="Запусков пока нет" />
+              <p className="mt-2 text-[11px] text-muted">
+                Пропущенные слоты не догоняются автоматически и вручную: автоматический
+                catch-up для реальной торговли запрещён (ADR 30.11). Следующий слот — по расписанию.
+              </p>
             </Card>
           </div>
         </TabPanel>

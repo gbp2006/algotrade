@@ -273,6 +273,16 @@ class TestHTTPApi(unittest.TestCase):
         status, _ = request(web_app.app, "GET", "/api/instances/does-not-exist")
         self.assertEqual(status, 404)
 
+    def test_no_live_run_endpoint(self):
+        """Эндпоинт ручного запуска /api/live-run удалён — только планировщик."""
+        status, _ = request(web_app.app, "POST", "/api/live-run", {})
+        self.assertEqual(status, 404)
+
+    def test_no_scheduler_replay_endpoint(self):
+        """Эндпоинт реплея /api/scheduler/runs/{id}/replay удалён."""
+        status, _ = request(web_app.app, "POST", "/api/scheduler/runs/7/replay", {})
+        self.assertEqual(status, 404)
+
 
 if __name__ == "__main__":
     unittest.main()
