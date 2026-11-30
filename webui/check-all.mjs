@@ -339,7 +339,7 @@ const tableUi = await robotTable.evaluate(() => {
     rows: document.querySelectorAll('tbody tr').length,
     firstCell: (document.querySelector('tbody tr td')?.textContent ?? '').trim(),
     counter: (document.body.innerText || '').includes('Строк:'),
-    search: !!document.querySelector('input[placeholder="Поиск по строкам таблицы"]'),
+    search: !!document.querySelector('input[aria-label="Поиск роботов"]'),
     columns: [...document.querySelectorAll('button')]
       .some((item) => item.textContent?.trim().startsWith('Колонки')),
     filter: [...document.querySelectorAll('button')]
