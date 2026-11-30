@@ -8,6 +8,7 @@ import { robotEquity } from '../lib/robotEquity';
 import { renamePayload, validateRename } from '../lib/renameForm';
 import { accountLabelsForRobot, formatLinks } from '../lib/robotLinks';
 import { visibleRobots } from '../lib/robotVisibility';
+import { scheduleRunStatus, scheduleTime } from '../lib/scheduleView';
 import type { Robot, RuntimeState } from '../lib/types';
 import { useUi } from '../store/ui';
 import {
@@ -67,7 +68,8 @@ export function Robots() {
     queryKey: ['scheduler-jobs'], queryFn: api.schedulerJobs, enabled: tab === 'schedule',
   });
   const jobRuns = useQuery({
-    queryKey: ['scheduler-runs'], queryFn: api.schedulerRuns, enabled: tab === 'schedule',
+    queryKey: keys.schedulerRuns, queryFn: api.schedulerRuns, enabled: tab === 'schedule',
+    refetchInterval: 30_000,
   });
 
   const refreshAll = () => void queryClient.invalidateQueries();
@@ -225,35 +227,41 @@ export function Robots() {
         <TabPanel value="schedule">
           <div className="grid gap-3">
             <Card title="Задачи планировщика" action={<button className="btn" onClick={() => schedulerMut.mutate({ action: 'create' })}>Добавить задачу</button>}>
+              {schedulerMut.isError && <ErrorBox error={schedulerMut.error} />}
               <div className="mb-3 grid gap-2 md:grid-cols-4">
                 <label className="text-xs">ID<input className="input mt-1" value={job.id} onChange={(e) => setJob({ ...job, id: e.target.value })} /></label>
                 <label className="text-xs">Команда<input className="input mt-1" value={job.command} onChange={(e) => setJob({ ...job, command: e.target.value })} /></label>
                 <label className="text-xs">Время (через запятую)<input className="input mt-1" value={job.times} onChange={(e) => setJob({ ...job, times: e.target.value })} /></label>
                 <label className="text-xs">Описание<input className="input mt-1" value={job.note} onChange={(e) => setJob({ ...job, note: e.target.value })} /></label>
               </div>
-              <DataTable
+              {jobs.isError && <ErrorBox error={jobs.error} />}
+              {jobs.isPending ? <Loading /> : (!jobs.isError || jobs.data) && <DataTable
                 data={jobs.data ?? []}
                 columns={[
                   { header: 'ID', cell: ({ row }) => String(row.original.id ?? '') },
                   { header: 'Владелец', cell: ({ row }) => String(row.original.owner ?? '') },
                   { header: 'Команда', cell: ({ row }) => String(row.original.command ?? '') },
-                  { header: 'Время', cell: ({ row }) => String(row.original.times_json ?? '') },
+                  { header: 'Время, МСК', cell: ({ row }) => scheduleTime(row.original) },
+                  { header: 'Состояние', cell: ({ row }) => row.original.enabled ? 'Включено' : 'Выключено' },
                   { id: 'delete', header: '', cell: ({ row }) => <button className="btn-danger"
                       onClick={() => { if (window.confirm(`Удалить задачу ${String(row.original.id)}?`)) schedulerMut.mutate({ action: 'delete', id: String(row.original.id) }); }}>
                       Удалить</button> },
                 ]}
-                empty="Задач нет" />
+                empty="Задач нет" />}
             </Card>
             <Card title="Последние запуски">
-              <DataTable
+              {jobRuns.isError && <ErrorBox error={jobRuns.error} />}
+              {jobRuns.isPending ? <Loading /> : (!jobRuns.isError || jobRuns.data) && <DataTable
                 data={jobRuns.data ?? []}
                 columns={[
                   { header: 'Задача', cell: ({ row }) => String(row.original.job_id ?? '') },
-                  { header: 'Слот', cell: ({ row }) => String(row.original.slot ?? '') },
-                  { header: 'Статус', cell: ({ row }) => String(row.original.status ?? '') },
-                  { header: 'Детали', cell: ({ row }) => String(row.original.detail ?? '').slice(0, 120) },
+                  { header: 'По расписанию, МСК', cell: ({ row }) => String(row.original.slot ?? '') },
+                  { header: 'Статус', cell: ({ row }) => scheduleRunStatus(row.original.status) },
+                  { header: 'Детали', cell: ({ row }) => <span className="whitespace-normal break-words">
+                    {String(row.original.detail ?? '')}
+                  </span> },
                 ]}
-                empty="Запусков пока нет" />
+                empty="Запусков пока нет" />}
               <p className="mt-2 text-[11px] text-muted">
                 Пропущенные слоты не догоняются автоматически и вручную: автоматический
                 catch-up для реальной торговли запрещён (ADR 30.11). Следующий слот — по расписанию.
