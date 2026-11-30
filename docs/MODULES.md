@@ -9,6 +9,9 @@
 
 | Часть | Роль | Входы → выходы, сайд-эффекты | Зависимости | Тесты |
 |---|---|---|---|---|
+| `algo/market_history.py`, `market.db:market_instruments` | Реестр точных символов, опрос закрытых M1 и догрузка назад; два независимых курсора | Символ, начало истории, Финам REST → M1 с источником `finam_m1`, диапазон и ошибки; агрегаты графика; повтор после сбоя | `algo.store`, `FinamBroker`, pandas | `test_market_history.py` |
+| `web/market_history_api.py`, `web/app.py` | `/api/market-instruments` (список и добавление) и `/api/market-instruments/candles`; старт сборщика и начальное заполнение | Каталог и действующие роботы → реестр без изменения роботов; символ, ТФ, диапазон → свечи | FastAPI, `market_history`, `instruments_catalog` | `test_market_history.py`, `check-all.mjs` |
+| `webui/src/sections/MarketInstruments.tsx`, `Charts.tsx` | Рабочий список «Торговые инструменты», регистрация из каталога, состояние истории, графики точного контракта | Символ/дата → регистрация; диапазон → свечи M1 и агрегаты с отметками последних фактических исполнений | React Query, `api.ts`, `lightweight-charts` | `api.test.ts`, `check-all.mjs` |
 | `engine.py` | Бэктест-движок | OHLCV + конфиг → сделки/équity; модель close→open | `data.py`, config | `test_engine.py` |
 | `data.py` | Чтение баров | txt/cache → DataFrame; копирование данных запрещено | pandas | `test_store.py` |
 | `configs.py` | DTO `Config` (без реестра) | раннеры/тесты → тип конфигурации; источник параметров — `RobotStore`, фикстуры тестов — `tests/fixtures_configs.py` | — | `test_engine.py`, `test_robot_store_storage.py` |

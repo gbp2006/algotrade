@@ -1,0 +1,69 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { Card, ErrorBox } from '../components/ui';
+import { api } from '../lib/api';
+
+export const marketInstrumentsKey = ['market-instruments'];
+
+export function MarketInstruments() {
+  const client = useQueryClient();
+  const [search, setSearch] = useState('');
+  const [symbol, setSymbol] = useState('');
+  const [start, setStart] = useState('2021-01-01');
+  const catalog = useQuery({
+    queryKey: ['market-instrument-search', search],
+    queryFn: () => api.instruments(search, 'all'),
+    enabled: search.trim().length >= 2,
+  });
+  const instruments = useQuery({
+    queryKey: marketInstrumentsKey, queryFn: api.marketInstruments, refetchInterval: 15_000,
+  });
+  const add = useMutation({
+    mutationFn: () => api.addMarketInstrument(symbol, start),
+    onSuccess: () => client.invalidateQueries({ queryKey: marketInstrumentsKey }),
+  });
+  return (
+    <Card title="Торговые инструменты">
+      <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
+        event.preventDefault();
+        if (symbol && start) add.mutate();
+      }}>
+        <label>Поиск в каталоге
+          <input className="input" value={search} placeholder="Название или тикер"
+            onChange={(event) => { setSearch(event.target.value); setSymbol(''); }} />
+        </label>
+        <label>Инструмент
+          <select className="input" value={symbol} onChange={(event) => setSymbol(event.target.value)}>
+            <option value="">Выберите инструмент</option>
+            {(catalog.data ?? []).map((row) => <option key={String(row.symbol)} value={String(row.symbol)}>
+              {String(row.symbol)} · {String(row.name ?? '')}
+            </option>)}
+          </select>
+        </label>
+        <label>История с
+          <input className="input" required type="date" value={start}
+            onChange={(event) => setStart(event.target.value)} />
+        </label>
+        <button className="btn" type="submit" disabled={!symbol || !start || add.isPending}>
+          Добавить для торгов
+        </button>
+      </form>
+      {(add.error || catalog.error || instruments.error) &&
+        <ErrorBox error={add.error || catalog.error || instruments.error} />}
+      {add.isSuccess && <p role="status">Инструмент {add.data.symbol} добавлен. История загружается фоном.</p>}
+      <div className="mt-3 grid gap-2">
+        {(instruments.data ?? []).map((row) => (
+          <article className="rounded border border-line p-2" key={row.symbol}>
+            <strong>{row.symbol} · {row.name}</strong>
+            <div>Свечи: {row.first_bar ?? '—'} → {row.last_bar ?? '—'} МСК</div>
+            <div>Опрос проверен до: {row.recent_until ?? 'ожидается'} МСК</div>
+            <div>История с {row.history_start}: {row.history_before?.slice(0, 10) === row.history_start
+              ? 'диапазон запрошен у брокера' : `проверена назад до ${row.history_before ?? '—'}`}</div>
+            {(row.recent_error || row.history_error) &&
+              <div role="status">{row.recent_error || row.history_error}</div>}
+          </article>
+        ))}
+      </div>
+    </Card>
+  );
+}

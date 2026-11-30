@@ -43,6 +43,18 @@ describe('ApiError', () => {
       expect.objectContaining({ method: 'POST' }));
   });
 
+  it('регистрирует точный инструмент с датой начала истории', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true, status: 200, json: async () => ({ symbol: 'SiZ6@RTSX' }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await api.addMarketInstrument('SiZ6@RTSX', '2021-01-01');
+    expect(fetchMock).toHaveBeenCalledWith('/api/market-instruments',
+      expect.objectContaining({
+        method: 'POST', body: JSON.stringify({ symbol: 'SiZ6@RTSX', history_start: '2021-01-01' }),
+      }));
+  });
+
   it('отмечает алерты прочитанными и возвращает их списком', async () => {
     const fetchMock = vi.fn().mockResolvedValue({
       ok: true, status: 200, statusText: 'OK',

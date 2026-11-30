@@ -88,7 +88,7 @@ def upsert(df: pd.DataFrame, symbol: str, tf: str, source: str,
             INSERT INTO meta(symbol,tf,source,last_dt,rows,imported_at)
             VALUES(?,?,?,?,?,?)
             ON CONFLICT(symbol,tf,source) DO UPDATE SET
-              last_dt=excluded.last_dt, rows=excluded.rows,
+              last_dt=max(meta.last_dt, excluded.last_dt), rows=excluded.rows,
               imported_at=excluded.imported_at
         """, (symbol, tf, source, rows[-1][2], len(rows), stamp))
     return changed

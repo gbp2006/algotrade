@@ -1,0 +1,64 @@
+"""Закрытые M1 и независимые курсоры текущих данных и архива."""
+
+import datetime as dt
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from algo import market_history, store
+
+
+class MarketHistoryTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        db = patch.object(store, "DB_PATH", Path(tmp.name) / "market.db")
+        db.start()
+        self.addCleanup(db.stop)
+        self.symbol = "CNYRUBF@RTSX"
+        market_history.add(self.symbol, "Юань", dt.date(2026, 11, 1))
+        self.now = dt.datetime(2026, 11, 30, 14, 0, 21)
+        self.calls = []
+
+    def bars(self, symbol, timeframe, start, end):
+        self.calls.append((symbol, timeframe, start, end))
+        right = dt.datetime.fromisoformat(end).astimezone(market_history.MSK).replace(tzinfo=None)
+        index = pd.DatetimeIndex([right - dt.timedelta(minutes=1), right])
+        return pd.DataFrame({column: [12.1, 12.2] for column in store.COLS}, index=index)
+
+    def row(self):
+        return market_history.instruments()[0]
+
+    def test_history_does_not_move_recent_cursor_and_excludes_open_minute(self):
+        market_history.collect(self, self.row(), self.now, recent=True)
+        current = self.row()
+        self.assertEqual(current["last_bar"], "2026-11-30 13:59:00")
+        self.assertEqual(current["recent_until"], "2026-11-30 14:00:00")
+        market_history.collect(self, current, self.now, recent=False)
+        after = self.row()
+        self.assertLess(after["history_before"], current["history_before"])
+        self.assertEqual(after["recent_until"], current["recent_until"])
+        self.assertEqual(after["last_bar"], current["last_bar"])
+        rows = market_history.candles(self.symbol, "M5",
+                                     self.now - dt.timedelta(hours=1), self.now)
+        self.assertEqual(rows, [["30.11.2026 13:55", 12.1, 12.1, 12.1, 12.1]])
+
+    def test_failed_range_retried_after_restart(self):
+        with patch.object(self, "bars", side_effect=ConnectionError), self.assertLogs():
+            market_history.collect(self, self.row(), self.now, recent=True)
+        self.assertIsNone(self.row()["recent_until"])
+        self.assertTrue(self.row()["recent_error"])
+        market_history.collect(self, self.row(), self.now, recent=True)
+        market_history.collect(self, self.row(), self.now + dt.timedelta(hours=1), recent=True)
+        self.assertEqual(self.calls[-1][2], "2026-11-30T10:55:00+00:00")
+        self.assertEqual(self.row()["recent_until"], "2026-11-30 15:00:00")
+        self.assertFalse(self.row()["recent_error"])
+
+
+if __name__ == "__main__":
+    unittest.main()

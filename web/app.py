@@ -80,6 +80,8 @@ from web.instances_api import (get_store, invalidate_analytics,  # noqa: E402
 from web.cash_flows_api import router as cash_flows_router  # noqa: E402
 from web.trading_api import router as trading_router  # noqa: E402
 from web.library_api import router as library_router  # noqa: E402
+from web import market_history_api  # noqa: E402
+from algo import market_history  # noqa: E402
 
 
 def instrument_of(cfg):
@@ -94,6 +96,7 @@ app.include_router(instances_router)
 app.include_router(cash_flows_router)
 app.include_router(trading_router)
 app.include_router(library_router)
+app.include_router(market_history_api.router)
 app.mount("/static/img", StaticFiles(directory=str(Path(__file__).resolve().parent / "static" / "img")), name="static-img")
 if (WEBUI_DIST / "assets").is_dir():
     app.mount("/ui/assets", StaticFiles(directory=str(WEBUI_DIST / "assets")), name="ui-assets")
@@ -287,6 +290,8 @@ def _startup_health() -> None:
     threading.Thread(target=_warm_cache, daemon=True).start()
     threading.Thread(target=_cache_refresh_loop, daemon=True).start()
     threading.Thread(target=_cash_flow_poll_loop, daemon=True).start()
+    threading.Thread(target=market_history.run, args=(market_history_api.seed,),
+                     daemon=True).start()
 
 REMOTE = os.environ.get("ALGO_PANEL_REMOTE", "").rstrip("/")
 
@@ -814,4 +819,3 @@ def reset_alerts_ack():
     cleared = len(alerts_acked())
     _write_alerts_state(alerts_seen(), [])
     return {"cleared": cleared}
-

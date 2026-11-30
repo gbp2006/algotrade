@@ -39,6 +39,20 @@ export const del = <T>(path: string): Promise<T> =>
   request<T>(path, { method: 'DELETE' });
 
 export const api = {
+  marketInstruments: () => get<{
+    symbol: string; name: string; history_start: string;
+    history_before: string | null; recent_until: string | null;
+    recent_error: string | null; history_error: string | null;
+    first_bar: string | null; last_bar: string | null;
+  }[]>('/api/market-instruments'),
+  addMarketInstrument: (symbol: string, historyStart: string) =>
+    post<{ symbol: string }>('/api/market-instruments', { symbol, history_start: historyStart }),
+  marketCandles: (symbol: string, tf: string, days: number, endDate: string) =>
+    get<{ candles: [string, number, number, number, number][] }>(
+      `/api/market-instruments/candles?${new URLSearchParams({
+        symbol, tf, days: String(days), ...(endDate ? { end_date: endDate } : {}),
+      })}`,
+    ).then((data) => data.candles),
   analytics: () => get<Analytics>('/api/portfolio/analytics'),
   equity: (accountId = '') => get<EquityResponse>(
     `/api/portfolio/equity?limit=1000${accountId ? `&account_id=${encodeURIComponent(accountId)}` : ''}`),

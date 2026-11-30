@@ -10,9 +10,14 @@ import { money } from '../lib/format';
 import { tradeStrip } from '../lib/infoPanels';
 import { useUi } from '../store/ui';
 import { Badge, Card, ErrorBox, Kpi, Loading, TabPanel, Tabs } from '../components/ui';
+import { MarketInstruments, marketInstrumentsKey } from './MarketInstruments';
 
 type Bar = [string, number, number, number, number];
 const periods = ['M1', 'M5', 'M15', 'M30', 'H1', 'D'];
+const chartDays: Record<string, number[]> = {
+  M1: [2, 7], M5: [2, 7, 30], M15: [2, 7, 30, 90], M30: [2, 7, 30, 90],
+  H1: [2, 7, 30, 90, 366], D: [2, 7, 30, 90, 366],
+};
 
 function barTime(label: string): UTCTimestamp {
   const [date, hhmm] = label.split(' ');
@@ -58,6 +63,7 @@ const tabs = [
   { id: 'orders', label: 'Сделки роботов' },
   { id: 'orders-live', label: 'Заявки брокера' },
   { id: 'flows', label: 'Денежные потоки' },
+  { id: 'market-instruments', label: 'Торговые инструменты' },
 ];
 
 export function Charts() {
@@ -67,6 +73,14 @@ export function Charts() {
   const [tf, setTf] = useState('M5');
   const [layers, setLayers] = useState({ trades: true, orders: false, flows: false });
   const [selected, setSelected] = useState('');
+  const [symbol, setSymbol] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [days, setDays] = useState(2);
+  const allowedDays = chartDays[tf] ?? [2];
+  const windowDays = Math.min(days, Math.max(...allowedDays));
+  const instruments = useQuery({
+    queryKey: marketInstrumentsKey, queryFn: api.marketInstruments, refetchInterval: 30_000,
+  });
   const robots = useQuery({ queryKey: ['robots-charts'], queryFn: () => api.robots(), refetchInterval: 30_000 });
   const visible = visibleRobots(robots.data, mode);
   useEffect(() => {
@@ -74,9 +88,10 @@ export function Charts() {
   }, [robots.data, mode, selected]);
   const robot = visible.find((r) => r.id === selected) ?? visible[0];
   const candles = useQuery({
-    queryKey: ['candles', tf, robot?.id ?? ''],
-    queryFn: () => api.candles(tf, 2, robot?.id ?? ''),
-    enabled: Boolean(robot),
+    queryKey: ['candles', tf, robot?.id ?? '', symbol, windowDays, endDate],
+    queryFn: () => symbol ? api.marketCandles(symbol, tf, windowDays, endDate)
+      : api.candles(tf, 2, robot?.id ?? ''),
+    enabled: Boolean(symbol || robot),
     refetchInterval: 30_000,
   });
   const flows = useQuery({
@@ -87,12 +102,17 @@ export function Charts() {
     queryKey: ['journal-charts'], queryFn: () => api.journal(200), refetchInterval: 30_000,
   });
   const journalRows = (Array.isArray(journal.data) ? journal.data : [])
-    .filter((row) => String(row.config ?? '') === (robot?.id ?? ''));
+    .filter((row) => symbol ? String(row.symbol ?? '') === symbol
+      : String(row.config ?? '') === (robot?.id ?? ''));
   const liveOrders = useQuery({
     queryKey: ['live-orders-charts'], queryFn: api.liveOrders,
     enabled: layers.orders || tab === 'orders', refetchInterval: 30_000,
   });
   const orderRows = Array.isArray(liveOrders.data) ? liveOrders.data : [];
+  const fills = useQuery({
+    queryKey: ['chart-fills'], queryFn: () => api.tradeExecutions(500),
+    enabled: Boolean(symbol && layers.trades), refetchInterval: 30_000,
+  });
   const runtime = useQuery({ queryKey: keys.runtime, queryFn: api.runtime, refetchInterval: 30_000 });
   const trading = useQuery({
     queryKey: ['trading-status'], queryFn: api.tradingStatus, refetchInterval: 30_000,
@@ -107,11 +127,19 @@ export function Charts() {
       const parts = String(raw).slice(0, 10).split('-');
       if (parts.length !== 3) return null;
       const prefix = `${parts[2]}.${parts[1]}`;
+      if (symbol) {
+        // Журнал заявок хранит МСК; новые свечи содержат полную дату.
+        const exact = `${prefix}.${parts[0]}`;
+        const dayBars = candles.data?.filter(([label]) => label.startsWith(exact)) ?? [];
+        const minute = raw.slice(11, 16) || '00:00';
+        const hit = dayBars.filter(([label]) => label.slice(11, 16) <= minute).at(-1);
+        return hit ? barTime(hit[0]) : null;
+      }
       const bar = candles.data?.find((item) => item[0].startsWith(prefix));
       return bar ? barTime(bar[0]) : null;
     };
     if (layers.trades) {
-      for (const row of journalRows) {
+      for (const row of symbol ? (fills.data ?? []).filter((fill) => fill.symbol === symbol) : journalRows) {
         const time = firstBarTime(String(row.ts ?? ''));
         if (time === null) continue;
         result.push({
@@ -123,6 +151,7 @@ export function Charts() {
     }
     if (layers.orders) {
       for (const order of orderRows) {
+        if (symbol && String(order.symbol ?? '') !== symbol) continue;
         const time = firstBarTime(String(order.ts ?? ''));
         if (time !== null) result.push({
           time, position: 'belowBar', shape: 'circle',
@@ -139,8 +168,8 @@ export function Charts() {
         });
       }
     }
-    return result;
-  }, [candles.data, journal.data, robot?.id, flows.data, orderRows, layers]);
+    return result.sort((left, right) => left.time - right.time);
+  }, [candles.data, journal.data, fills.data, robot?.id, flows.data, orderRows, layers, symbol]);
 
   const exposure = useMemo(() => {
     const groups = new Map<string, { count: number; lots: number; names: string[] }>();
@@ -178,7 +207,24 @@ export function Charts() {
         <select className="input w-auto" value={tf} onChange={(e) => setTf(e.target.value)}>
           {periods.map((p) => <option key={p} value={p}>{p}</option>)}
         </select>
+        <select aria-label="Торговый инструмент графика" className="input w-auto" value={symbol}
+          onChange={(event) => setSymbol(event.target.value)}>
+          <option value="">Инструмент выбранного робота</option>
+          {(instruments.data ?? []).map((item) => <option key={item.symbol} value={item.symbol}>
+            {item.symbol}
+          </option>)}
+        </select>
+        {symbol && <>
+          <input type="date" aria-label="Дата конца графика" className="input w-auto"
+            value={endDate} onChange={(event) => setEndDate(event.target.value)} />
+          <select className="input w-auto" aria-label="Период графика" value={windowDays}
+            onChange={(event) => setDays(Number(event.target.value))}>
+            {allowedDays.map((value) =>
+              <option key={value} value={value}>{value} дней</option>)}
+          </select>
+        </>}
         <select className="input w-auto max-w-[240px]" value={robot?.id ?? ''}
+          disabled={Boolean(symbol)}
           title="Робот и инструмент графика"
           onChange={(e) => setSelected(e.target.value)}>
           {visible.map((item) => (
@@ -209,6 +255,7 @@ export function Charts() {
           {candles.isLoading && <Loading />}
           {candles.error && <ErrorBox error={candles.error} />}
           <Tabs tabs={tabs} value={tab} onChange={setTab}>
+            <TabPanel value="market-instruments"><MarketInstruments /></TabPanel>
             <TabPanel value="candles">
               {candles.data ? <Candles bars={candles.data} markers={markers} />
                 : <div className="empty">Нет свечей</div>}
