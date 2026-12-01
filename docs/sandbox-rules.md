@@ -38,9 +38,9 @@
 ## Что читать в первую очередь
 
 1. `PROGRESS.md` — состояние проекта, цифры, открытые вопросы (~3 КБ).
-2. `docs/decisions.md` — только последние 30 решений; старые ADR — архивы
-   `docs/decisions-archive-2026-11-24.md` и `docs/decisions-archive-2026-11-26.md`
-   (искать grep/memory, не читать целиком).
+2. `docs/decisions.md` — только последние решения; старые ADR — архивы
+   `docs/decisions-archive-2026-11-24.md`, `docs/decisions-archive-2026-11-26.md`
+   и `docs/decisions-archive-2026-12-01.md` (искать grep/memory, не читать целиком).
 3. `docs/ARCHITECTURE.md` — состав и статус систем; `docs/strategies/*.md` —
    канонические описания; `docs/live-runbook.md` — порядок боевого прогона.
 4. Код — только тот файл, который правишь.
@@ -138,7 +138,7 @@ assets/          исходники картинок
 
 ## Две среды: десктоп-песочница и тестовый сервер (WSL)
 
-- **Песочница — этот ПК** (`zt-desktop`, проект в `/mnt/DiskD/opencode-algo`,
+- **Песочница — этот ПК** (`zt-desktop`, проект в `/mnt/DiskD/LLM/projects/algo`,
   OpenCode-профиль `algo`): единственное место, где работает агент — проверка
   гипотез, код, выкачивание данных, юнит-тесты, бэктесты, локальная панель
   (`./run.sh dash`), ручные прогоны, правки движка/стратегий.
@@ -162,24 +162,29 @@ assets/          исходники картинок
   На десктопе эти сервисы не запускаются.
 
 
-## MCP-профили (24.11)
+## MCP-профили (24.11, обновлено)
 
-Рабочий конфиг `opencode.jsonc` генерируется из `infra/config/opencode.base.jsonc`
-и фрагмента `infra/config/mcp/<профиль>.json` скриптом `scripts/96_mcp_profile.py`:
+Активный конфиг `opencode.jsonc` генерирует `llm-mcp`; шапка файла помечает
+профиль (`ПРОФИЛЬ: algo-work`), MCP-сервер по умолчанию — `memory-algo`
+(база `/mnt/DiskD/LLM/knowledge/projects/algo/memory.db`).
 
-- `work` — только `memory` (по умолчанию, минимальная стоимость реплики);
+Старый генератор `scripts/96_mcp_profile.py` (из `infra/config/opencode.base.jsonc`
+и фрагментов `infra/config/mcp/<профиль>.json`) оставлен как резерв:
+
+- `work` — только `memory` (минимальная стоимость реплики);
 - `research` — `memory`, `websearch-local`, `exa`, `osengine`;
 - `broker` — `memory`, `finam-mcp`.
 
 Смена профиля подхватывается только новой сессией после перезапуска сервиса
-OpenCode. Старый конфиг сохраняется в `infra/config/opencode.prev.jsonc`.
+OpenCode. Прежний конфиг сохраняется в `infra/config/opencode.prev.jsonc`.
 
 ## Разделение песочниц (24.11)
 
-- `algo` (`/mnt/DiskD/opencode-algo`, профиль `opencode-algo`) — только торговля,
-  роботы, алгоритмы. Индекс `infra/db/memory.db` и история `sessions/` — только algo.
-- `oc` (`/mnt/DiskD/opencode-hub`, профиль `opencode`) — всё остальное; свой индекс
-  и свои сессии. Общие чаты `oc` в индекс algo не попадают.
+- `algo` (`/mnt/DiskD/LLM/projects/algo`, профиль `algo`) — только торговля,
+  роботы, алгоритмы. Индекс `/mnt/DiskD/LLM/knowledge/projects/algo/memory.db`
+  и история `sessions/` — только algo.
+- `main` (`/mnt/DiskD/LLM/main`, профиль `opencode`) — всё остальное; свой индекс
+  и свои сессии. Общие чаты `main` в индекс algo не попадают.
 - Исключение: 7 экспортов `infra/exports/*.json` — старые чаты **по алготрейдингу**
   («Алго», «Алгоритм», TG-дампы, Силаев). Они лежат в холодном хранилище algo;
   их суть уже в `sessions/*/notes.md`, дублирующий FTS-индекс не строим.

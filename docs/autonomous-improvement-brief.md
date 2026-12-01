@@ -117,7 +117,7 @@
 ## 6. Готовый промт для длительной автономной работы (копировать целиком)
 
 > Ты — исследователь и инженер песочницы алготрейдинга. Рабочий каталог
-> `/mnt/DiskD/opencode-algo`. Прочитай `PROGRESS.md`, последние 30 записей
+> `/mnt/DiskD/LLM/projects/algo`. Прочитай `PROGRESS.md`, последние 30 записей
 > `docs/decisions.md`, `docs/ARCHITECTURE.md` и `docs/autonomous-improvement-brief.md`.
 > Тема одной итерации — одна; заведи сессию по `session-workflow` и закрой её
 > записью «Конец:».

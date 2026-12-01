@@ -5,7 +5,7 @@
 
 ## Точка входа
 
-Рабочая папка: `/mnt/DiskD/opencode-algo`. Данные — симлинк `data/` на
+Рабочая папка: `/mnt/DiskD/LLM/projects/algo`. Данные — симлинк `data/` на
 `materials/01_Данные/Исторические данные` (через `data/`) (не открывать файлы данных напрямую!).
 
 Порядок чтения (только это, дальше по необходимости):
@@ -38,7 +38,7 @@ MCP V2 живёт внутри терминала OsEngine, отдельного
 `.../bin/Debug/_legacy_from_diskD/`. Запуск терминала под Wine с `-data`:
 
 ```bash
-cd '/mnt/DiskD/opencode-algo/materials/04_Софт_и_инструменты/OsEngine Софт/OsEngine-master/project/OsEngine/bin/Debug'
+cd '/mnt/DiskD/LLM/projects/algo/materials/04_Софт_и_инструменты/OsEngine Софт/OsEngine-master/project/OsEngine/bin/Debug'
 nohup setsid env WINEPREFIX=/home/zt/.wine WINEDEBUG=-all \
   /opt/wine-stable/bin/wine ./OsEngine.exe -data \
   >/tmp/opencode/osengine-wine.log 2>&1 </dev/null &

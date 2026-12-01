@@ -4,7 +4,8 @@
 эту песочницу:
 
 - корень — проект, сессии — `sessions/` (`OC_MEMORY_SESSIONS=sessions`);
-- база — `infra/db/memory.db` (`OC_MEMORY_DB` может переопределить);
+- база — `/mnt/DiskD/LLM/knowledge/projects/algo/memory.db` (вне git; `OC_MEMORY_DB`
+  переопределяет, `infra/db/memory.db` — симлинк на неё);
 - в индекс входят `sessions/*/notes.md`, `PROGRESS.md`, `AGENTS.md`, `docs/`,
   `reports/`;
 - `data/`, `materials/`, `cache/`, `web/`, `.venv/` исключены.

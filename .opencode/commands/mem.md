@@ -8,7 +8,7 @@ description: Поиск по индексу истории песочницы (s
 
 Порядок:
 
-1. Если запрос пустой — `cd /mnt/DiskD/opencode-algo && ./infra/db/memory.py brief`.
+1. Если запрос пустой — `cd /mnt/DiskD/LLM/projects/algo && ./infra/db/memory.py brief`.
    При аргументе `--full` — `./infra/db/memory.py brief --full`. Для продолжения
    открой `PLAN.md` нужной темы по ссылке из брифа.
 2. Иначе — `./infra/db/memory.py lookup "$ARGUMENTS"`; точнее —

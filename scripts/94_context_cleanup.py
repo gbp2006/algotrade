@@ -20,14 +20,14 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-ROOT = Path("/mnt/DiskD/opencode-algo")
+ROOT = Path(os.environ.get("ALGO_ROOT", "/mnt/DiskD/LLM/projects/algo"))
+# Сессии OpenCode профиля algo; при запуске из automation переменные уже есть.
+PROFILE = Path("/mnt/DiskD/LLM/harnesses/opencode/profiles/algo")
 STATE = ROOT / "results" / "context_cleanup_state.json"
 OPENCODE = "/home/zt/.opencode/bin/opencode"  # абсолютный путь: у automation PATH может быть урезан
-ENV = dict(
-    os.environ,
-    XDG_CONFIG_HOME="/home/zt/.config/opencode-algo",
-    XDG_DATA_HOME="/home/zt/.local/share/opencode-algo",
-)
+ENV = dict(os.environ)
+ENV.setdefault("XDG_CONFIG_HOME", str(PROFILE / "xdg-config"))
+ENV.setdefault("XDG_DATA_HOME", str(PROFILE / "xdg-data"))
 
 # Пороги компакта: свежий input ИЛИ накопленный cache-read.
 MIN_INPUT = 40_000
@@ -110,14 +110,15 @@ def index_guard() -> tuple[str, list[str], list[str]]:
             "folders_missing_in_index", "index_rows_missing_folder", "session_without_md",
         ) if report.get(k)]
     problems.extend(k for k in ("unfinished_without_next_step", "unknown_status") if report.get(k))
-    # В индекс algo не должны попадать сессии/документы песочницы `oc`.
+    # В индекс algo не должны попадать сессии/документы других песочниц:
+    # путь в индексе всегда относительный к корню, абсолютный — уже чужой.
     bad: list[str] = []
     db = ROOT / "infra/db/memory.db"
     if db.exists():
         con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
         bad = [p for (p,) in con.execute(
-            "SELECT path FROM doc WHERE path LIKE '%opencode-hub%' "
-            "OR path LIKE '%/hub/%' OR path LIKE '%/DiskE%'"
+            "SELECT path FROM doc WHERE path LIKE '/%' OR path LIKE '../%' "
+            "OR path LIKE '%opencode-hub%' OR path LIKE '%/LLM/main/%'"
         )]
         con.close()
     return state, problems, bad
@@ -125,7 +126,7 @@ def index_guard() -> tuple[str, list[str], list[str]]:
 
 def token_stats(now: float) -> tuple[str, bool]:
     """Суточный расход токенов песочницы: свежий input и cache-read."""
-    db = Path("/home/zt/.local/share/opencode-algo/opencode/opencode.db")
+    db = Path(ENV["XDG_DATA_HOME"]) / "opencode" / "opencode.db"
     if not db.exists():
         return "нет БД", False
     con = sqlite3.connect(f"file:{db}?mode=ro", uri=True)

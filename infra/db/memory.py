@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""memory.py — индекс корня /mnt/DiskD/opencode-algo: поиск контекста по прошлым сессиям.
+"""memory.py — индекс корня /mnt/DiskD/LLM/projects/algo: поиск контекста по прошлым сессиям.
 
 Источник правды — markdown-файлы (notes.md, диало­ги, INDEX.md, REFERENCE.md).
 База db/opencode.db — производная: удалить и пересобрать безопасно.
@@ -32,11 +32,11 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = Path(os.environ.get("OC_MEMORY_ROOT", "/mnt/DiskD/opencode-algo")).resolve()
+ROOT = Path(os.environ.get("OC_MEMORY_ROOT", "/mnt/DiskD/LLM/projects/algo")).resolve()
 SESSIONS_NAME = os.environ.get("OC_MEMORY_SESSIONS", "sessions").strip("/")
 SESSIONS = ROOT / SESSIONS_NAME if SESSIONS_NAME else ROOT
 _DB_ENV = os.environ.get("OC_MEMORY_DB", "")
-DB_PATH = Path(_DB_ENV) if _DB_ENV else ROOT / "infra" / "db" / "memory.db"
+DB_PATH = Path(_DB_ENV) if _DB_ENV else Path("/mnt/DiskD/LLM/knowledge/projects/algo/memory.db")
 if not DB_PATH.is_absolute():
     DB_PATH = ROOT / DB_PATH
 DB_PATH = DB_PATH.resolve()
@@ -1805,7 +1805,7 @@ TOOLS = [
     {
         "name": "memory_search",
         "description": (
-            "Поиск по истории корня /mnt/DiskD/opencode-algo: notes.md сессий, экспорты диалогов, "
+            "Поиск по истории корня /mnt/DiskD/LLM/projects/algo: notes.md сессий, экспорты диалогов, "
             "INDEX.md, REFERENCE.md. Возвращает фрагменты с путём и строками. "
             "Используй вместо чтения notes.md целиком."
         ),
@@ -2117,7 +2117,7 @@ def serve_mcp() -> None:
 # ---------------------------------------------------------------- CLI
 
 def main(argv: list[str]) -> int:
-    ap = argparse.ArgumentParser(description="Индекс истории корня /mnt/DiskD/opencode-algo")
+    ap = argparse.ArgumentParser(description="Индекс истории корня /mnt/DiskD/LLM/projects/algo")
     ap.add_argument("--mcp", action="store_true", help="запустить MCP-сервер (stdio)")
     # --json принимается и до, и после подкоманды: у подкоманд свой default=None,
     # иначе их False затирал бы значение глобального флага (ломало разбор вывода).
