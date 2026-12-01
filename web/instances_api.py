@@ -369,13 +369,6 @@ def runtime(store: RobotStore = Depends(get_store)):
     return store.list_runtime()
 
 
-@router.post("/runtime/migrate")
-def runtime_migrate(store: RobotStore = Depends(get_store)):
-    result = {"migrated": migrate_runtime_from_paper(store)}
-    invalidate_analytics()
-    return result
-
-
 @router.get("/accounts")
 def accounts(store: RobotStore = Depends(get_store)):
     return store.list_accounts()

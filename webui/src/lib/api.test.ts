@@ -67,6 +67,17 @@ describe('ApiError', () => {
         body: JSON.stringify({ items: [{ id: 'acc:1', detail: 'ошибка' }], active: ['acc:1'] }) }));
   });
 
+  it('вызывает закрытие фонда денежного рынка', async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true, status: 200, statusText: 'OK',
+      json: async () => ({ ok: true, closed: 0 }),
+    });
+    vi.stubGlobal('fetch', fetchMock);
+    await api.mmClose('fund-1');
+    expect(fetchMock).toHaveBeenCalledWith('/api/money-market/fund-1/close',
+      expect.objectContaining({ method: 'POST' }));
+  });
+
   it('оставляет простой текст, если ответ не JSON', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(response(500, 'Internal Server Error')));
     await expect(get('/api/accounts')).rejects.toMatchObject({

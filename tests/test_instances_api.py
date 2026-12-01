@@ -475,6 +475,11 @@ class TestPanelSafety(unittest.TestCase):
         self.assertNotIn("simulation", src)
         self.assertNotIn("STOP бумаги", src)
 
+    def test_legacy_runtime_migrate_removed_and_mm_close_present(self):
+        paths = {getattr(route, "path", "") for route in api.router.routes}
+        self.assertNotIn("/api/runtime/migrate", paths)
+        self.assertIn("/api/money-market/{iid}/close", paths)
+
 
 if __name__ == "__main__":
     unittest.main()

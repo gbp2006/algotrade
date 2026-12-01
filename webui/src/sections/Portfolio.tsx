@@ -71,13 +71,19 @@ export function Portfolio() {
   const fund = (robots.data ?? []).find((r) =>
     r.spec_id === 'money_market' && r.mode === 'live' &&
     (accountId ? r.account === accountId : fundedIds.has(String(r.account ?? ''))));
-  const rebalance = useMutation({
-    mutationFn: () => api.mmRebalance(String(fund?.id ?? '')),
-    onSuccess: (result) => {
-      setFundNotice(fundActionText('rebalance', result));
+  const fundAction = useMutation({
+    mutationFn: (action: 'rebalance' | 'close') => {
+      const id = String(fund?.id ?? '');
+      return action === 'close' ? api.mmClose(id) : api.mmRebalance(id);
+    },
+    onSuccess: (result, action) => {
+      setFundNotice(fundActionText(action, result));
       void queryClient.invalidateQueries();
     },
-    onError: (error) => setFundNotice(`Ребаланс фонда: ${error.message}`),
+    onError: (error, action) => {
+      const label = action === 'close' ? 'Закрытие фонда' : 'Ребаланс фонда';
+      setFundNotice(`${label}: ${error.message}`);
+    },
   });
 
   const ackMutation = useMutation({
@@ -250,15 +256,24 @@ export function Portfolio() {
                 Робот <strong>{fund.id}</strong> ребалансирует фонд по расписанию
                 (23:00 — покупка, 10:05 — продажа). Кнопка ниже — только внеочередной прогон.
               </p>
-              <button className="btn mt-2" disabled={rebalance.isPending}
-                onClick={() => {
-                  if (window.confirm('Ребалансировать фонд сейчас вне расписания?'))
-                    rebalance.mutate();
-                }}>
-                Ребалансировать сейчас
-              </button>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button className="btn" disabled={fundAction.isPending}
+                  onClick={() => {
+                    if (window.confirm('Ребалансировать фонд сейчас вне расписания?'))
+                      fundAction.mutate('rebalance');
+                  }}>
+                  Ребалансировать сейчас
+                </button>
+                <button className="btn-danger" disabled={fundAction.isPending}
+                  onClick={() => {
+                    if (window.confirm('Закрыть позицию фонда денежного рынка?'))
+                      fundAction.mutate('close');
+                  }}>
+                  Закрыть фонд
+                </button>
+              </div>
               {fundNotice && <div className="mt-2 text-xs">{fundNotice}</div>}
-              {rebalance.error && <ErrorBox error={rebalance.error} />}
+              {fundAction.error && <ErrorBox error={fundAction.error} />}
             </> : <p className="text-xs text-muted">У выбранного счёта робот фонда не найден.</p>}
           </Card>
         </TabPanel>
