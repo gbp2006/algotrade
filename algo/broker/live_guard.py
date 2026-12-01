@@ -20,6 +20,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import math
 from dataclasses import dataclass
 from decimal import Decimal, ROUND_HALF_UP
 from enum import Enum
@@ -162,17 +163,29 @@ def battle_limits(capital: float, max_exposure: float = 2.0,
 
 
 def account_equity(broker: Any, account: str | None = None) -> float | None:
-    """Equity счёта из ответа брокера. None = данных нет, торговать нельзя."""
+    """Капитал счёта из ответа брокера. None — капитал не подтверждён."""
     try:
-        value = broker.account(account).get("equity")
+        data = broker.account(account)
     except Exception:  # noqa: BLE001 — отсутствие данных = отказ, а не автопилот
         return None
+    if not isinstance(data, dict):
+        return None
+    # У пустых счетов Финам может опускать equity, явно возвращая пустые деньги и позиции.
+    expected_account = account or getattr(broker, "account_id", None)
+    if ("equity" not in data and expected_account
+            and data.get("account_id") == expected_account
+            and data.get("cash") == [] and data.get("positions") == []):
+        return 0.0
+    value = data.get("equity")
     if isinstance(value, dict):
         value = value.get("value")
+    if value is None or isinstance(value, bool):
+        return None
     try:
-        return float(value) if value is not None else None
+        equity = float(value)
     except (TypeError, ValueError):
         return None
+    return equity if math.isfinite(equity) else None
 
 
 def lots_for_equity(equity: float, capital_usage: float,

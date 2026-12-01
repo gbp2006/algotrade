@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import Mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -29,6 +30,34 @@ class FakeBroker:
 
 
 class TestEquitySizing(unittest.TestCase):
+    def test_account_equity_for_empty_finam_account(self):
+        data = {"account_id": "211", "cash": [], "positions": []}
+        broker = Mock()
+        broker.account.return_value = data
+        self.assertEqual(lg.account_equity(broker, "211"), 0.0)
+        incomplete_responses = (
+            {},
+            {**data, "account_id": "212"},
+            {**data, "cash": None},
+            {**data, "cash": [{"currency_code": "RUB", "units": "1"}]},
+            {**data, "positions": [{"symbol": "SiZ6@RTSX"}]},
+            {**data, "equity": None},
+            {**data, "equity": {"value": "NaN"}},
+        )
+        for response in incomplete_responses:
+            with self.subTest(response=response):
+                broker.account.return_value = response
+                self.assertIsNone(lg.account_equity(broker, "211"))
+        broker.account.side_effect = RuntimeError("API down")
+        self.assertIsNone(lg.account_equity(broker, "211"))
+
+    def test_account_equity_keeps_explicit_values(self):
+        broker = Mock()
+        for value in ("0", "120.50", "-10"):
+            with self.subTest(value=value):
+                broker.account.return_value = {"equity": {"value": value}}
+                self.assertEqual(lg.account_equity(broker, "211"), float(value))
+
     def test_lots_from_equity(self):
         self.assertEqual(lg.lots_for_equity(50_000, 0.7, 18_000), 1)
         self.assertEqual(lg.lots_for_equity(100_000, 1.0, 18_000), 5)
