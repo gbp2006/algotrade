@@ -17,6 +17,7 @@ from algo.broker import execution as ex  # noqa: E402
 from algo.broker import live_guard as lg  # noqa: E402
 from algo import live_config as lc  # noqa: E402
 from algo import trade_journal as tj  # noqa: E402
+from algo.configs import Config  # noqa: E402
 
 
 class Quote:
@@ -186,7 +187,9 @@ class TestSourceConfig(unittest.TestCase):
         })
         rows = [{"config": "p-base", "symbol": "CNYRUBF@RTSX", "time": "13:50",
                  "price": "12.3", "target": "32"}]
-        plan = mod.plan_targets(rows, settings, date(2026, 11, 24))[("A1", "")]["CNYRUBF@RTSX"]
+        with mock.patch.object(mod, "all_configs", return_value=[]):
+            plans = mod.plan_targets(rows, settings, date(2026, 11, 24))
+        plan = plans[("A1", "")]["CNYRUBF@RTSX"]
         self.assertEqual(plan["when"], "13:50")
         cid1 = mod.decision_client_id("live-1", "2026-11-24", "buy", plan["when"], 4)
         cid2 = mod.decision_client_id("live-1", "2026-11-24", "buy", plan["when"], 4)
@@ -219,11 +222,15 @@ class TestSourceConfig(unittest.TestCase):
         })
         rows = [{"config": "p-base", "symbol": "CNYRUBF@RTSX",
                  "price": "12.3", "target": "32"}]
-        plans = mod.plan_targets(rows, settings, date(2026, 11, 23))
-        plan = plans[("A1", "")]["CNYRUBF@RTSX"]
-        self.assertEqual(plan["target"], 32)
-        self.assertEqual(plan["robots"], ["live-1"])
-        self.assertEqual(plan["exposures"], [2.0])
+        for paper_exposure, expected in ((None, 2.0), (0.6, 0.6)):
+            with self.subTest(paper_exposure=paper_exposure):
+                cfg = Config(id="p-base", strategy="prostushka", exposure=paper_exposure)
+                with mock.patch.object(mod, "all_configs", return_value=[cfg]):
+                    plans = mod.plan_targets(rows, settings, date(2026, 11, 23))
+                plan = plans[("A1", "")]["CNYRUBF@RTSX"]
+                self.assertEqual(plan["target"], 32)
+                self.assertEqual(plan["robots"], ["live-1"])
+                self.assertEqual(plan["exposures"], [expected])
 
 
 class TestMarketOrderGateway(unittest.TestCase):

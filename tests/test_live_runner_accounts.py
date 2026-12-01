@@ -100,6 +100,7 @@ class TestAccountIsolation(_LiveEventsIsolated, unittest.TestCase):
                 mock.patch.object(mod, "live_settings_from_store", return_value=settings),
                 mock.patch.object(mod, "collect_signals", return_value=(plans, [], [])),
                 mock.patch.object(mod, "FinamBroker", BrokerFactory),
+                mock.patch.object(mod, "resolve_secret", return_value="test-secret"),
                 mock.patch.object(mod, "account_equity", return_value=200_000.0),
                 mock.patch.object(mod, "journal_positions", return_value=({}, 0)),
                 mock.patch.object(mod, "reconcile_guard", return_value=[]),
@@ -146,6 +147,7 @@ class TestAccountIsolation(_LiveEventsIsolated, unittest.TestCase):
                 mock.patch.object(mod, "live_settings_from_store", return_value=settings),
                 mock.patch.object(mod, "collect_signals", return_value=(plans, [], [])),
                 mock.patch.object(mod, "FinamBroker", BrokerFactory),
+                mock.patch.object(mod, "resolve_secret", return_value="test-secret"),
                 mock.patch.object(mod, "account_equity", return_value=200_000.0),
                 mock.patch.object(mod, "journal_positions", return_value=({}, 2)),
                 mock.patch.object(mod, "auto_pause_account", pause),
@@ -206,6 +208,7 @@ class TestAccountIsolation(_LiveEventsIsolated, unittest.TestCase):
                 mock.patch.object(mod, "live_settings_from_store", return_value=settings),
                 mock.patch.object(mod, "collect_signals", return_value=(plans, [], [])),
                 mock.patch.object(mod, "FinamBroker", FillBroker),
+                mock.patch.object(mod, "resolve_secret", return_value="test-secret"),
                 mock.patch.object(mod, "account_equity", return_value=200_000.0),
                 mock.patch.object(mod, "journal_positions", return_value=({}, 0)),
                 mock.patch.object(mod, "reconcile_guard", return_value=[]),
@@ -295,6 +298,7 @@ class TestPerInstanceRun(_LiveEventsIsolated, unittest.TestCase):
              mock.patch.object(mod, "FinamBroker"), \
              mock.patch.object(mod, "account_equity", return_value=100_000.0), \
              mock.patch.object(mod, "collect_signals", return_value=({}, [], [])) as collect, \
+             mock.patch.object(mod, "sync_executions"), \
              mock.patch.object(mod, "write_summary"), \
              mock.patch.object(mod, "sync_live_runtime", return_value=[]):
             rc = mod.main(["--day", "2026-11-27"])
@@ -313,6 +317,7 @@ class TestPerInstanceRun(_LiveEventsIsolated, unittest.TestCase):
                  mock.patch.object(mod, "account_equity", return_value=100_000.0), \
                  mock.patch.object(mod, "collect_signals",
                                    return_value=({}, [], [])) as collect, \
+                 mock.patch.object(mod, "sync_executions"), \
                  mock.patch.object(mod, "write_summary"), \
                  mock.patch.object(mod, "sync_live_runtime", return_value=[]):
                 rc = mod.main(["--instance", "r2", "--day", "2026-11-27"])
@@ -358,6 +363,7 @@ class TestExecutionBackfill(_LiveEventsIsolated, unittest.TestCase):
         })
         with mock.patch.object(mod, "live_settings_from_store", return_value=settings), \
              mock.patch.object(mod, "FinamBroker", self.Broker), \
+             mock.patch.object(mod, "resolve_secret", return_value="test-secret"), \
              mock.patch.object(mod, "collect_signals", return_value=({}, [], [])), \
              mock.patch.object(mod.tj, "sync_trades",
                                return_value={"added": 1, "enriched": 2}) as sync, \

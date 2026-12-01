@@ -89,7 +89,9 @@ def plan_targets(rows: list[dict], settings, day: date) -> dict:
         # живой инстанс может повторять решение бумажного конфига с другим id
         src = rs.source_config or cfg_id
         cfg = by_id.get(src)
-        exposure = exposure_of(cfg) if cfg is not None else rs.exposure
+        exposure = rs.exposure
+        if cfg is not None:
+            exposure = cfg.exposure or exposure or exposure_of(cfg)
         if not exposure:
             print(f"ВНИМАНИЕ: {src} нет в реестре и экспозиция не задана — пропущен")
             continue
@@ -106,7 +108,6 @@ def plan_targets(rows: list[dict], settings, day: date) -> dict:
             "when": last.get("time", ""),
         })
         plan["target"] += int(last["target"])
-        # expositions из самих конфигов: 2.0 база, 0.6 RTS, 0.7 золото (ADR 24)
         plan["exposures"].append(exposure)
         plan["robots"].append(cfg_id)
         plan["pricings"].add(rs.pricing)
