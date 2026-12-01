@@ -46,6 +46,29 @@ class TestPanelAuth(unittest.TestCase):
         panel_auth.setup("very-secret-123")
         self.assertFalse(panel_auth.valid_token(panel_auth.issue_token("root")))
 
+    def test_api_token_create_verify_expire_and_revoke(self):
+        with self.assertRaises(RuntimeError):
+            panel_auth.create_api_token("agent")
+        panel_auth.setup("very-secret-123")
+        created = panel_auth.create_api_token("agent", days=7)
+        token = created["token"]
+        self.assertTrue(token.startswith(panel_auth.TOKEN_PREFIX))
+        self.assertNotIn(token, self.path.read_text(encoding="utf-8"))
+        self.assertTrue(panel_auth.valid_api_token(token))
+        self.assertFalse(panel_auth.valid_api_token(token + "x"))
+        self.assertEqual(panel_auth.extract_bearer(f"Bearer {token}"), token)
+        self.assertIsNone(panel_auth.extract_bearer("Basic abc"))
+        listed = panel_auth.list_api_tokens()
+        self.assertEqual(len(listed), 1)
+        self.assertNotIn("hash", listed[0])
+        self.assertNotIn("token", listed[0])
+        with mock.patch.object(panel_auth.time, "time",
+                               return_value=int(created["expires_at"]) + 10):
+            self.assertFalse(panel_auth.valid_api_token(token))
+        self.assertTrue(panel_auth.revoke_api_token(created["id"]))
+        self.assertFalse(panel_auth.revoke_api_token(created["id"]))
+        self.assertFalse(panel_auth.valid_api_token(token))
+
 
 if __name__ == "__main__":
     unittest.main()

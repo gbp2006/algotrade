@@ -111,6 +111,43 @@ class TestHTTPApi(unittest.TestCase):
         status, _ = request(web_app.app, "GET", "/", client=remote)
         self.assertEqual(status, 303)  # страница уводит на /login
 
+    def test_panel_api_token_grants_full_access_and_revokes(self):
+        (Path(self.tmp.name) / "health.json").write_text(
+            json.dumps({"ok": True, "problems": [], "warnings": []}), encoding="utf-8")
+        self.store.create_instance({"id": "tok-bot", "spec_id": "prostushka",
+                                    "mode": "paper", "params": {"entry": "13:50"}})
+        remote = ("192.168.0.10", 4321)
+        panel_auth.setup("very-secret-123")
+        status, _, headers = request(web_app.app, "POST", "/api/login",
+                                     {"user": "admin", "password": "very-secret-123"},
+                                     client=remote, with_headers=True)
+        self.assertEqual(status, 200)
+        cookie = headers.get("set-cookie", "").split("algo_panel=")[1].split(";")[0]
+        status, created = request(
+            web_app.app, "POST", "/api/panel-tokens",
+            {"name": "agent", "days": 30}, client=remote,
+            headers=[("cookie", f"algo_panel={cookie}")],
+        )
+        self.assertEqual(status, 201)
+        bearer = [("authorization", f"Bearer {created['token']}")]
+        # Токен без cookie открывает чтение и изменение настроек роботов.
+        status, _ = request(web_app.app, "GET", "/api/health", client=remote, headers=bearer)
+        self.assertEqual(status, 200)
+        inst = self.store.get_instance("tok-bot")
+        status, updated = request(
+            web_app.app, "PATCH", "/api/instances/tok-bot",
+            {"version": inst["version"], "params": {"entry": "14:00"}, "reason": "api"},
+            client=remote, headers=bearer,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(updated["params"]["entry"], "14:00")
+        # Отзыв токена закрывает доступ.
+        status, _ = request(web_app.app, "DELETE", f"/api/panel-tokens/{created['id']}",
+                            client=remote, headers=bearer)
+        self.assertEqual(status, 200)
+        status, _ = request(web_app.app, "GET", "/api/health", client=remote, headers=bearer)
+        self.assertEqual(status, 401)
+
     def test_robot_schedule_endpoints(self):
         self.store.create_instance({"id": "sched-1", "spec_id": "prostushka",
                                     "mode": "paper", "params": {"entry": "13:50"}})

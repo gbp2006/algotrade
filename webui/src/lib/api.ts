@@ -258,9 +258,24 @@ export const api = {
   serviceKey: () => get<Record<string, unknown>>('/api/service-key'),
   setServiceKey: (secret: string) =>
     post<Record<string, unknown>>('/api/service-key', { secret }),
+  panelTokens: () => get<{ items: PanelToken[] }>('/api/panel-tokens'),
+  createPanelToken: (name: string, days?: number | null) =>
+    post<PanelTokenCreated>('/api/panel-tokens', { name, days: days ?? null }),
+  revokePanelToken: (id: string) =>
+    del<{ ok: boolean; id: string }>(`/api/panel-tokens/${encodeURIComponent(id)}`),
   archive: () => get<Record<string, unknown>[]>('/api/archive'),
   journalBackup: () => post<{ ok: boolean; backup: string }>('/api/journal/backup', {}),
 };
+
+export type PanelToken = {
+  id: string;
+  name: string;
+  prefix: string;
+  created_at: string;
+  expires_at: number | null;
+};
+
+export type PanelTokenCreated = PanelToken & { token: string };
 
 export const keys = {
   analytics: ['analytics'] as const,

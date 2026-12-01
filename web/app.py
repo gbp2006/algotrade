@@ -117,6 +117,9 @@ async def panel_guard(request, call_next):
         return await call_next(request)
     if panel_auth.valid_token(request.cookies.get(panel_auth.COOKIE)):
         return await call_next(request)
+    bearer = panel_auth.extract_bearer(request.headers.get("authorization"))
+    if panel_auth.valid_api_token(bearer) or panel_auth.valid_token(bearer):
+        return await call_next(request)
     if path.startswith("/api/"):
         return JSONResponse({"detail": "Нужно войти в панель"}, status_code=401)
     return RedirectResponse("/login", status_code=303)
@@ -182,6 +185,35 @@ def api_logout():
     response = JSONResponse({"ok": True})
     response.delete_cookie(panel_auth.COOKIE, path="/")
     return response
+
+
+@app.get("/api/panel-tokens")
+def api_list_panel_tokens():
+    return {"items": panel_auth.list_api_tokens()}
+
+
+@app.post("/api/panel-tokens", status_code=201)
+def api_create_panel_token(payload: dict | None = None):
+    body = payload or {}
+    name = str(body.get("name") or "api-token")
+    raw_days = body.get("days")
+    days: int | None = None
+    if raw_days not in (None, "", 0, "0"):
+        try:
+            days = int(raw_days)
+        except (ValueError, TypeError):
+            raise HTTPException(400, "Некорректный срок действия (дни)")
+    try:
+        return panel_auth.create_api_token(name=name, days=days)
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(400, str(exc))
+
+
+@app.delete("/api/panel-tokens/{token_id}")
+def api_revoke_panel_token(token_id: str):
+    if not panel_auth.revoke_api_token(token_id):
+        raise HTTPException(404, f"Токен {token_id} не найден")
+    return {"ok": True, "id": token_id}
 
 
 _cache: dict[str, tuple[float, object]] = {}

@@ -69,7 +69,13 @@ export function Accounts() {
   const serviceKey = useQuery({
     queryKey: ['service-key'], queryFn: api.serviceKey, enabled: tab === 'connections',
   });
+  const panelTokens = useQuery({
+    queryKey: ['panel-tokens'], queryFn: api.panelTokens, enabled: tab === 'connections',
+  });
   const [serviceSecret, setServiceSecret] = useState('');
+  const [tokenName, setTokenName] = useState('agent');
+  const [tokenDays, setTokenDays] = useState<string>('');
+  const [createdToken, setCreatedToken] = useState<string | null>(null);
   const brokerCheck = useMutation({
     mutationFn: (name: string) => api.brokerCheck(name),
     onSuccess: (data) => setNotice(data.detail || (data.ok ? 'соединение OK' : 'нет соединения')),
@@ -80,6 +86,24 @@ export function Accounts() {
       setServiceSecret('');
       setNotice('сервисный ключ сохранён');
       void queryClient.invalidateQueries({ queryKey: ['service-key'] });
+    },
+  });
+  const createPanelToken = useMutation({
+    mutationFn: () => api.createPanelToken(
+      tokenName.trim() || 'api-token',
+      tokenDays ? Number(tokenDays) : null,
+    ),
+    onSuccess: (data) => {
+      setCreatedToken(data.token);
+      setNotice(`API-токен «${data.name}» создан`);
+      void queryClient.invalidateQueries({ queryKey: ['panel-tokens'] });
+    },
+  });
+  const revokePanelToken = useMutation({
+    mutationFn: (id: string) => api.revokePanelToken(id),
+    onSuccess: () => {
+      setNotice('API-токен отозван');
+      void queryClient.invalidateQueries({ queryKey: ['panel-tokens'] });
     },
   });
   const sync = useMutation({
@@ -340,6 +364,62 @@ export function Accounts() {
                 onChange={(e) => setServiceSecret(e.target.value)} />
               <button className="btn" disabled={!serviceSecret.trim() || saveServiceKey.isPending}
                 onClick={() => saveServiceKey.mutate()}>Сохранить</button>
+            </div>
+          </Card>
+          <Card title="API-токены панели" className="mt-4">
+            <p className="text-[11px] text-muted">
+              Токен даёт полный доступ к API панели через заголовок
+              {' '}<code>Authorization: Bearer &lt;токен&gt;</code>.
+              Хранится только хэш, сам токен показывается один раз после создания.
+            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <input className="input w-48" type="text" value={tokenName}
+                placeholder="название (например, agent)"
+                onChange={(e) => setTokenName(e.target.value)} />
+              <select className="input w-40" value={tokenDays}
+                onChange={(e) => setTokenDays(e.target.value)}>
+                <option value="">Бессрочный</option>
+                <option value="30">30 дней</option>
+                <option value="90">90 дней</option>
+                <option value="365">365 дней</option>
+              </select>
+              <button className="btn" disabled={createPanelToken.isPending}
+                onClick={() => createPanelToken.mutate()}>Сгенерировать токен</button>
+            </div>
+            {createdToken && (
+              <div className="mt-3 rounded border border-line bg-panel p-2 text-xs">
+                <div className="text-muted">Скопируйте токен сейчас — повторно он не будет показан:</div>
+                <div className="mt-1 flex flex-wrap items-center gap-2">
+                  <code className="select-all break-all font-mono">{createdToken}</code>
+                  <button className="btn btn-sm" onClick={() => {
+                    void navigator.clipboard?.writeText(createdToken);
+                    setNotice('токен скопирован в буфер');
+                  }}>Скопировать</button>
+                  <button className="btn btn-sm" onClick={() => setCreatedToken(null)}>Скрыть</button>
+                </div>
+              </div>
+            )}
+            <div className="mt-3 grid gap-1.5">
+              {(panelTokens.data?.items ?? []).map((tok) => (
+                <div key={tok.id} className="flex flex-wrap items-center justify-between gap-2 border-b border-line py-1.5 text-xs">
+                  <span>
+                    <strong>{tok.name}</strong>{' '}
+                    <code className="text-muted">{tok.prefix}…</code>
+                  </span>
+                  <span className="num text-muted">
+                    создан {tok.created_at.slice(0, 16).replace('T', ' ')}
+                    {' · '}
+                    {tok.expires_at
+                      ? `до ${new Date(tok.expires_at * 1000).toLocaleDateString('ru-RU')}`
+                      : 'бессрочный'}
+                  </span>
+                  <button className="btn btn-sm" disabled={revokePanelToken.isPending}
+                    onClick={() => revokePanelToken.mutate(tok.id)}>Отозвать</button>
+                </div>
+              ))}
+              {!(panelTokens.data?.items ?? []).length && (
+                <span className="empty">API-токенов пока нет</span>
+              )}
             </div>
           </Card>
           <Card title="Журнал вкл/выкл торговли" className="mt-4">

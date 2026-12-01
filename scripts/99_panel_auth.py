@@ -19,7 +19,14 @@ from algo import panel_auth  # noqa: E402
 def main() -> int:
     if len(sys.argv) > 1 and sys.argv[1] == "--status":
         print(f"логин: {panel_auth.USER}; вход настроен: "
-              f"{'да' if panel_auth.configured() else 'нет'}")
+              f"{'да' if panel_auth.configured() else 'нет'}; "
+              f"API-токенов: {len(panel_auth.list_api_tokens())}")
+        return 0
+    if len(sys.argv) > 1 and sys.argv[1] == "--new-token":
+        name = sys.argv[2] if len(sys.argv) > 2 else "cli-token"
+        created = panel_auth.create_api_token(name=name)
+        print(f"id: {created['id']}  name: {created['name']}")
+        print(f"token: {created['token']}")
         return 0
     print(f"Логин панели: {panel_auth.USER} (фиксированный)")
     first = getpass.getpass("Пароль: ")
