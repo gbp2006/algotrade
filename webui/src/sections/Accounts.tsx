@@ -7,6 +7,7 @@ import { depositCompare } from '../lib/infoPanels';
 import { activeRobotsForAccount, formatLinks, robotLabel } from '../lib/robotLinks';
 import type { CashFlowRow } from '../lib/types';
 import { EntityLink } from '../components/EntityDetails';
+import { CashFlowForm } from '../components/CashFlowForm';
 import { useUi } from '../store/ui';
 import {
   Badge, Card, ConfirmDialog, DataTable, ErrorBox, FormDialog, Loading, TabPanel, Tabs,
@@ -356,6 +357,14 @@ export function Accounts() {
           </Card>
         </TabPanel>
         <TabPanel value="flows">
+          <CashFlowForm
+            paperRobots={(robotsQuery.data ?? []).filter((r) => r.mode === 'paper' && r.status !== 'archived')}
+            onApplied={() => {
+              void queryClient.invalidateQueries({ queryKey: keys.flows(accountId) });
+              void queryClient.invalidateQueries({ queryKey: keys.robots });
+              void queryClient.invalidateQueries({ queryKey: keys.analytics });
+            }}
+          />
           <Card title="История операций">
             {flows.isLoading && <Loading />}
             {flows.error && <ErrorBox error={flows.error} />}

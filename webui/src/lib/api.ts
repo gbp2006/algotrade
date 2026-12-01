@@ -52,6 +52,17 @@ export type CollectionEvent = {
   resolved_at: string | null;
 };
 
+export type CashFlowPreview = {
+  account_id: string;
+  flow: { type: string; amount: number; balance_before: number; balance_after: number; key: string };
+  free_before: number;
+  free_after: number;
+  impact: { robot_id: string; name: string; old_lots: number; new_lots: number; delta_lots: number }[];
+  validation: { errors: string[]; warnings: string[] };
+  valid: boolean;
+  requires_confirmation: boolean;
+};
+
 export type MarketSchedule = {
   checked_at: string;
   sessions: { type: string; start: string; end: string }[];
@@ -81,6 +92,11 @@ export const api = {
     `/api/portfolio/equity?limit=1000${accountId ? `&account_id=${encodeURIComponent(accountId)}` : ''}${since ? `&since=${encodeURIComponent(since)}` : ''}`),
   flows: (accountId = '') => get<{ items: CashFlowRow[] }>(
     `/api/cash-flows?limit=200${accountId ? `&account_id=${encodeURIComponent(accountId)}` : ''}`),
+  previewCashFlow: (payload: { instance_id: string; type: string; amount: number; note?: string }) =>
+    post<CashFlowPreview>('/api/cash-flows/preview', payload),
+  applyCashFlow: (payload: {
+    instance_id: string; type: string; amount: number; client_key: string; note?: string;
+  }) => post<{ applied: boolean; reason?: string; key?: string }>('/api/cash-flows', payload),
   sync: (payload: Record<string, unknown> = {}) => post<{ items: unknown[]; needs_report: string[] }>('/api/cash-flows/sync', payload),
   createInstance: (payload: Record<string, unknown>) => post<Robot>('/api/instances', payload),
   robot: (id: string) => get<Robot>(`/api/instances/${encodeURIComponent(id)}`),
