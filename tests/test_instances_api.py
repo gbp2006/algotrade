@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
@@ -403,6 +404,34 @@ class TestApiViews(unittest.TestCase):
         self.assertIn("trades", r)
         bad = api.backtest_preview_view({"spec_id": "unknown"})
         self.assertFalse(bad["ok"])
+
+    def test_backtest_preview_is_json_safe_and_has_a_button(self):
+        """PF без убыточных сделок = inf, а JSON/панель такое не разбирают."""
+        import pandas as pd
+
+        from algo import backtest_preview as bp
+
+        frame = pd.DataFrame(
+            {"open": [1.0, 1.1], "high": [1.1, 1.2], "low": [1.0, 1.1],
+             "close": [1.1, 1.2], "volume": [1, 1]},
+            index=pd.to_datetime(["2026-11-03 10:00", "2026-11-03 10:05"]))
+        result = mock.Mock(stats={
+            "trades": 1, "net_profit": 10.5, "profit_factor": float("inf"),
+            "max_drawdown": -1.0, "win_rate": 100.0})
+        with mock.patch.object(bp, "load_m5", return_value=frame), \
+                mock.patch.object(bp.engine, "run", return_value=result):
+            out = bp.preview("prostushka", "CNY", {"ma_window": 48}, 5)
+        self.assertTrue(out["ok"], out)
+        self.assertIsNone(out["profit_factor"])
+        json.dumps(out, allow_nan=False)  # Starlette JSONResponse делает то же
+
+        root = Path(__file__).resolve().parent.parent / "webui" / "src"
+        if not (root / "sections" / "Library.tsx").exists():
+            self.skipTest("исходники UI не входят в whitelist деплоя WSL")
+        self.assertIn("Проверить на истории",
+                      (root / "sections" / "Library.tsx").read_text(encoding="utf-8"))
+        self.assertIn("/api/backtest-preview",
+                      (root / "lib" / "api.ts").read_text(encoding="utf-8"))
 
     def test_live_views(self):
         with tempfile.TemporaryDirectory() as tmp:

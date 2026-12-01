@@ -2,6 +2,9 @@ import type { ColumnDef } from '@tanstack/react-table';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ChangeEvent } from 'react';
 import { api, keys } from '../lib/api';
+import {
+  previewCells, previewSummary, type BacktestPreviewData,
+} from '../lib/backtestPreview';
 import { draftFromTemplate, draftToPayload, emptyDraft, type Draft } from '../lib/libraryForm';
 import { downloadIdeaFile, parseIdeaFile, type IdeaPreview } from '../lib/libraryTransfer';
 import type { LibraryBundle, Robot, RobotTemplate } from '../lib/types';
@@ -23,6 +26,7 @@ export function Library() {
   const [ideaPreview, setIdeaPreview] = useState<IdeaPreview | null>(null);
   const [ideaMode, setIdeaMode] = useState<'copy' | 'update'>('copy');
   const [ideaDescriptions, setIdeaDescriptions] = useState(true);
+  const [preview, setPreview] = useState<BacktestPreviewData | null>(null);
 
   const library = useQuery({ queryKey: keys.library, queryFn: api.library });
   const accounts = useQuery({ queryKey: keys.accounts, queryFn: api.accounts });
@@ -42,10 +46,27 @@ export function Library() {
       draft?.id ? api.updateTemplate(draft.id, payload) : api.createTemplate(payload),
     onSuccess: (data) => {
       setDraft(null);
+      setPreview(null);
       setNotice(`Шаблон «${data.name}» сохранён`);
       refresh();
     },
   });
+
+  const previewRun = useMutation({
+    mutationFn: (target: Draft) => api.backtestPreview({
+      spec_id: target.spec_id, instrument: target.instrument,
+      params: target.params, days: 60,
+    }),
+    onSuccess: (data) => setPreview(data),
+    onError: (error) => setPreview({ ok: false, reason: error.message }),
+  });
+
+  /* Любое изменение черновика сбрасывает прошлую сводку: иначе она
+     показывает метрики старых параметров. */
+  const applyDraft = (next: Draft) => {
+    setPreview(null);
+    setDraft(next);
+  };
 
   const deploy = useMutation({
     mutationFn: ({ id, ids }: { id: string; ids: string[] }) => api.deployTemplate(id, ids),
@@ -81,7 +102,7 @@ export function Library() {
     mutationFn: ({ id, name }: { id: string; name: string }) => api.cloneTemplate(id, name),
     onSuccess: (data) => {
       setTab('templates');
-      setDraft(draftFromTemplate(data));
+      applyDraft(draftFromTemplate(data));
       refresh();
     },
   });
@@ -133,7 +154,7 @@ export function Library() {
     const item = specs.find((s) => s.id === specId);
     if (!item) return;
     setTab('templates');
-    setDraft({
+    applyDraft({
       ...emptyDraft(), spec_id: specId, name: item.title,
       description: item.description ?? '', instrument: item.instruments?.[0] ?? 'CNY',
       params: { ...item.defaults },
@@ -162,7 +183,7 @@ export function Library() {
     {
       id: 'actions', header: '',
       cell: ({ row }) => <div className="flex flex-wrap gap-1">
-        <button className="btn" onClick={() => setDraft(draftFromTemplate(row.original))}>Править</button>
+        <button className="btn" onClick={() => applyDraft(draftFromTemplate(row.original))}>Править</button>
         <button className="btn" onClick={() => clone.mutate({
           id: row.original.id, name: `${row.original.name} — копия`})}>Дублировать</button>
         <button className="btn" onClick={() => {
@@ -219,66 +240,84 @@ export function Library() {
             <div className="grid gap-3 md:grid-cols-2">
               <label className="text-xs">Название
                 <input className="input mt-1" value={draft.name}
-                  onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+                  onChange={(e) => applyDraft({ ...draft, name: e.target.value })} />
               </label>
               <label className="text-xs">Алгоритм
                 <input className="input mt-1" value={draft.spec_id} readOnly />
               </label>
               <label className="text-xs md:col-span-2">Идея: что и почему торгуем
                 <textarea className="input mt-1" rows={3} value={draft.description}
-                  onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
+                  onChange={(e) => applyDraft({ ...draft, description: e.target.value })} />
               </label>
               <label className="text-xs">Инструмент
                 <input className="input mt-1" value={draft.instrument}
-                  onChange={(e) => setDraft({ ...draft, instrument: e.target.value })} />
+                  onChange={(e) => applyDraft({ ...draft, instrument: e.target.value })} />
               </label>
               {spec && Object.entries(spec.schema ?? {}).map(([key, kind]) => (
                 <label className="text-xs" key={key}>{key}
                   {kind === 'bool' ? (
                     <input className="ml-2" type="checkbox" checked={!!draft.params[key]}
-                      onChange={(e) => setDraft({ ...draft,
+                      onChange={(e) => applyDraft({ ...draft,
                         params: { ...draft.params, [key]: e.target.checked } })} />
                   ) : (
                     <input className="input mt-1"
                       type={kind === 'int' || kind === 'float' ? 'number' : 'text'}
                       step={kind === 'float' ? '0.01' : undefined}
                       value={String(draft.params[key] ?? '')}
-                      onChange={(e) => setDraft({ ...draft, params: { ...draft.params,
+                      onChange={(e) => applyDraft({ ...draft, params: { ...draft.params,
                         [key]: kind === 'int' || kind === 'float' ? Number(e.target.value) : e.target.value } })} />
                   )}
                 </label>
               ))}
               <label className="text-xs">Режим цены
                 <input className="input mt-1" value={draft.pricing} placeholder="signal / marketable / market"
-                  onChange={(e) => setDraft({ ...draft, pricing: e.target.value })} />
+                  onChange={(e) => applyDraft({ ...draft, pricing: e.target.value })} />
               </label>
               <label className="text-xs">Экспозиция
                 <input className="input mt-1" type="number" step="0.1" value={draft.exposure}
-                  onChange={(e) => setDraft({ ...draft, exposure: e.target.value })} />
+                  onChange={(e) => applyDraft({ ...draft, exposure: e.target.value })} />
               </label>
               <label className="text-xs">Максимальный лот
                 <input className="input mt-1" type="number" value={draft.max_qty}
-                  onChange={(e) => setDraft({ ...draft, max_qty: e.target.value })} />
+                  onChange={(e) => applyDraft({ ...draft, max_qty: e.target.value })} />
               </label>
               <label className="mt-1 flex items-center gap-2 text-xs">
                 <input type="checkbox" checked={draft.trade_on_expiry}
-                  onChange={(e) => setDraft({ ...draft, trade_on_expiry: e.target.checked })} />
+                  onChange={(e) => applyDraft({ ...draft, trade_on_expiry: e.target.checked })} />
                 Торговать в день экспирации
               </label>
               <label className="text-xs">Времена запуска (HH:MM через запятую)
                 <input className="input mt-1" value={draft.times}
-                  onChange={(e) => setDraft({ ...draft, times: e.target.value })} />
+                  onChange={(e) => applyDraft({ ...draft, times: e.target.value })} />
               </label>
               <label className="text-xs">Дни недели (0=Пн … 6=Вс)
                 <input className="input mt-1" value={draft.weekdays}
-                  onChange={(e) => setDraft({ ...draft, weekdays: e.target.value })} />
+                  onChange={(e) => applyDraft({ ...draft, weekdays: e.target.value })} />
               </label>
             </div>
-            <div className="mt-4 flex gap-2">
+            <div className="mt-4 flex flex-wrap gap-2">
               <button className="btn-primary" disabled={saveTemplate.isPending || !draft.name}
                 onClick={saveDraft}>Сохранить шаблон</button>
-              <button className="btn" onClick={() => setDraft(null)}>Отмена</button>
+              <button className="btn" disabled={previewRun.isPending || !draft.spec_id}
+                onClick={() => previewRun.mutate(draft)}>
+                {previewRun.isPending ? 'Считаю на истории…' : 'Проверить на истории'}
+              </button>
+              <button className="btn" onClick={() => { setDraft(null); setPreview(null); }}>Отмена</button>
             </div>
+            {preview && <div className="mt-3 rounded-lg border border-line bg-elevated p-3 text-xs" role="status">
+              <p className={preview.ok ? 'text-muted' : 'text-warn'}>
+                {previewSummary(preview)}
+              </p>
+              {preview.ok && <div className="mt-2 grid grid-cols-2 gap-2 md:grid-cols-3">
+                {previewCells(preview).map((cell) => <div key={cell.label}>
+                  <span className="text-muted">{cell.label}: </span>
+                  <strong>{cell.value}</strong>
+                </div>)}
+              </div>}
+              <p className="mt-2 text-[11px] text-muted">
+                Быстрая прикидка на 60 днях M5 — не отчёт. Полная проверка — обычными прогонами.
+              </p>
+            </div>}
             {saveTemplate.error && <ErrorBox error={saveTemplate.error} />}
           </Card>}
           <Card title="Шаблоны роботов" action={

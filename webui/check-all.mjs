@@ -442,6 +442,14 @@ if (!await clickButton(dialogs, 'Дублировать в шаблон')) {
   if (!libText.includes('новый шаблон робота') || !libText.includes('идея: что и почему торгуем')) {
     problems.push('библиотека: редактор шаблона не открылся');
   }
+  // Предпросмотр на истории: только чтение, сервер считает 60 дней M5.
+  if (!await clickButton(dialogs, 'Проверить на истории')) {
+    problems.push('библиотека: нет кнопки «Проверить на истории»');
+  } else {
+    await dialogs.waitForFunction(() => [...document.querySelectorAll('[role="status"]')]
+      .some((el) => /сделок|Предпросмотр недоступен/.test(el.textContent ?? '')), { timeout: 30000 })
+      .catch(() => problems.push('библиотека: сводка предпросмотра не появилась'));
+  }
   if (!await clickButton(dialogs, 'Отмена')) problems.push('библиотека: нет «Отмена» в редакторе');
 }
 await clickButton(dialogs, 'Шаблоны роботов');

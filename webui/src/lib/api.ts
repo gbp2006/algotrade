@@ -3,6 +3,7 @@ import type {
   InstanceEvent, LibraryBundle, LibraryImportResult, LogItem, ParamVersion, Robot,
   RobotTemplate, RuntimeState, Spec, TradeExecution,
 } from './types';
+import type { BacktestPreviewData } from './backtestPreview';
 
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
@@ -125,6 +126,10 @@ export const api = {
       `/api/library/templates/${encodeURIComponent(id)}/deployments`),
   applyTemplate: (id: string, iid: string) =>
     post<Robot>(`/api/library/templates/${encodeURIComponent(id)}/apply/${encodeURIComponent(iid)}`, {}),
+  backtestPreview: (payload: {
+    spec_id: string; instrument: string;
+    params: Record<string, string | number | boolean>; days?: number;
+  }) => post<BacktestPreviewData>('/api/backtest-preview', payload),
   instanceVersions: (iid: string) =>
     get<ParamVersion[]>(`/api/instances/${encodeURIComponent(iid)}/versions`),
   restoreVersion: (iid: string, version: number) =>

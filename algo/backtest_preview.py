@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 from typing import Any
 
@@ -71,6 +72,15 @@ def load_m5(instrument: str, days: int = 60) -> pd.DataFrame | None:
     return to_timeframe(df, 5) if str(path).endswith(".txt") and instrument in ("CNY", "Si") else df
 
 
+def _number(value: Any, digits: int) -> float | None:
+    """JSON не переносит inf/nan: бесконечный PF = «нет убыточных сделок» → null."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return round(number, digits) if math.isfinite(number) else None
+
+
 def preview(spec_id: str, instrument: str, params: dict[str, Any],
             days: int = 60) -> dict:
     if spec_id not in FUNCS:
@@ -97,8 +107,8 @@ def preview(spec_id: str, instrument: str, params: dict[str, Any],
         "ok": True, "bars": len(df),
         "from": str(df.index[0]), "to": str(df.index[-1]),
         "trades": int(stats.get("trades", 0)),
-        "net_profit": round(float(stats.get("net_profit", 0)), 2),
-        "profit_factor": round(float(stats.get("profit_factor", 0)), 3),
-        "max_drawdown": round(float(stats.get("max_drawdown", 0)), 2),
-        "win_rate": round(float(stats.get("win_rate", 0)), 3),
+        "net_profit": _number(stats.get("net_profit"), 2),
+        "profit_factor": _number(stats.get("profit_factor"), 3),
+        "max_drawdown": _number(stats.get("max_drawdown"), 2),
+        "win_rate": _number(stats.get("win_rate"), 3),
     }
