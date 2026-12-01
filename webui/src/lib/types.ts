@@ -132,6 +132,7 @@ export interface Robot {
   note: string;
   description?: string;
   instrument: string;
+  market_symbol?: string | null;
   mode: 'paper' | 'live';
   status: string;
   account?: string | null;

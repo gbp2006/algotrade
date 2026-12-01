@@ -1,6 +1,7 @@
 """Торговые инструменты и общая история минуток для панели."""
 
 import datetime as dt
+import logging
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
@@ -8,26 +9,45 @@ from pydantic import BaseModel
 from algo import instruments_catalog, market_history
 from algo.instruments import INSTRUMENTS
 from algo.rollover_integration import front_symbol
-from web.instances_api import get_store
+from algo.robot_store import RobotStore
 
 router = APIRouter(prefix="/api/market-instruments")
+LOG = logging.getLogger(__name__)
+_robot_symbols: tuple[dt.date | None, dict[str, str]] = (None, {})
 
 
-def seed(known: set[str]) -> bool:
-    """Добавить незарегистрированные контракты живых роботов."""
+def robot_instrument(row: dict) -> str:
+    if row["mode"] == "live" and row["status"] != "archived" and row["spec_id"] != "money_market":
+        return row["instrument"]
+    return ""
+
+
+def robot_symbols() -> dict[str, str]:
+    """Контракты, которые сборщик уже сверил с реестром на дату МСК."""
+    day, symbols = _robot_symbols
+    return symbols if day == dt.datetime.now(market_history.MSK).date() else {}
+
+
+def seed(store: RobotStore, known: set[str]) -> bool:
+    """Добавить контракты боевых роботов и обновить их привязку к реестру."""
+    global _robot_symbols
     added = False
     day = dt.datetime.now(market_history.MSK).date()
-    for row in get_store().list_instances(mode="live"):
-        if row["status"] == "archived" or row["spec_id"] == "money_market":
+    codes = {robot_instrument(row) for row in store.list_instances(mode="live")}
+    symbols = {}
+    for code in sorted(codes & INSTRUMENTS.keys()):
+        instrument = INSTRUMENTS[code]
+        try:
+            symbol = front_symbol(instrument, day)
+        except (OSError, RuntimeError, ValueError):
+            LOG.exception("Не удалось определить контракт роботов для %s", code)
             continue
-        instrument = INSTRUMENTS.get(row["instrument"])
-        if instrument is None:
-            continue
-        symbol = front_symbol(instrument, day)
         if symbol not in known:
             market_history.add(symbol, instrument.label)
             known.add(symbol)
             added = True
+        symbols[code] = symbol
+    _robot_symbols = day, symbols
     return added
 
 

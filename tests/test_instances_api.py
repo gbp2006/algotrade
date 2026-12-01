@@ -15,6 +15,7 @@ from fastapi import HTTPException  # noqa: E402
 from algo.robot_store import RobotStore  # noqa: E402
 from web import app as web_app  # noqa: E402
 from web import instances_api as api  # noqa: E402
+from web import market_history_api  # noqa: E402
 
 
 class TestApiViews(unittest.TestCase):
@@ -28,6 +29,43 @@ class TestApiViews(unittest.TestCase):
         specs = api.specs_view()
         self.assertTrue(any(s["id"] == "prostushka" for s in specs))
         self.assertIn("ma_window", specs[0]["schema"])
+
+    def test_instance_market_symbol_uses_the_collector_registry(self):
+        fixed = {"mode": "live", "status": "active", "spec_id": "prostushka"}
+        rows = [
+            dict(fixed, id="cny", instrument="CNY"),
+            dict(fixed, id="si", instrument="Si"),
+            dict(fixed, id="paper", mode="paper", instrument="CNY"),
+            dict(fixed, id="archive", status="archived", instrument="Si"),
+            dict(fixed, id="fund", spec_id="money_market", instrument="CNY"),
+            dict(fixed, id="unknown", instrument="UNKNOWN"),
+            dict(fixed, id="unavailable", instrument="RTS"),
+        ]
+        store = mock.Mock(spec=RobotStore)
+        store.list_instances.side_effect = lambda mode=None, status=None: [
+            row for row in rows if mode is None or row["mode"] == mode
+        ]
+
+        def resolve(inst, day):
+            if inst.code == "RTS":
+                raise RuntimeError("нет активного контракта")
+            return {"CNY": "CNYRUBF@RTSX", "Si": "SiZ6@RTSX"}[inst.code]
+
+        with (
+            mock.patch.object(market_history_api, "_robot_symbols", (None, {})),
+            mock.patch.object(market_history_api, "front_symbol", side_effect=resolve) as front,
+            mock.patch.object(market_history_api.market_history, "add") as add,
+            self.assertLogs(market_history_api.LOG, level="ERROR"),
+        ):
+            self.assertIsNone(api.instances_view(store)[0]["market_symbol"])
+            self.assertTrue(market_history_api.seed(store, {"CNYRUBF@RTSX"}))
+            add.assert_called_once_with("SiZ6@RTSX", "USD/RUB фьючерс")
+            result = {row["id"]: row["market_symbol"] for row in api.instances_view(store)}
+            self.assertEqual(front.call_count, 3)
+            self.assertEqual(result, {
+                "cny": "CNYRUBF@RTSX", "si": "SiZ6@RTSX", "paper": None,
+                "archive": None, "fund": None, "unknown": None, "unavailable": None,
+            })
 
     def test_single_source_of_strategy_names(self):
         from algo import strategy_descriptions as sd

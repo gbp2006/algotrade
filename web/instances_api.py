@@ -31,6 +31,7 @@ from algo.instruments import INSTRUMENTS
 from algo.instance_configs import migrate_runtime_from_paper
 from algo.instance_rename import rename_history
 from algo.robot_store import ConflictError, RobotStore, StoreError
+from web import market_history_api
 
 ROOT = Path(__file__).resolve().parent.parent
 LIVE = ROOT / "results" / "live.csv"
@@ -97,12 +98,14 @@ def spec_detail(spec_id: str):
 def instances_view(store: RobotStore, mode: str | None = None,
                    status: str | None = None) -> list[dict]:
     rows = store.list_instances(mode=mode, status=status)
+    market_symbols = market_history_api.robot_symbols()
     for r in rows:
         # `note` — короткое имя, `description` — описание идеи робота,
         # `about` — описание самой стратегии (fallback для старых строк).
         r["description"] = r.get("description") or r.get("note") or ""
         r["strategy_name"] = sd.name(r.get("spec_id") or "")
         r["about"] = sd.describe(r.get("spec_id") or "")
+        r["market_symbol"] = market_symbols.get(market_history_api.robot_instrument(r))
     return rows
 
 

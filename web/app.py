@@ -290,7 +290,8 @@ def _startup_health() -> None:
     threading.Thread(target=_warm_cache, daemon=True).start()
     threading.Thread(target=_cache_refresh_loop, daemon=True).start()
     threading.Thread(target=_cash_flow_poll_loop, daemon=True).start()
-    threading.Thread(target=market_history.run, args=(market_history_api.seed,),
+    threading.Thread(target=market_history.run,
+                     args=(lambda known: market_history_api.seed(get_store(), known),),
                      daemon=True).start()
 
 REMOTE = os.environ.get("ALGO_PANEL_REMOTE", "").rstrip("/")

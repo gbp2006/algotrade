@@ -34,6 +34,17 @@ const tabs = [
   { id: 'market-instruments', label: 'Торговые инструменты' },
 ];
 
+export function chartMarketSymbol(
+  selected: string,
+  endDate: string,
+  robotSymbol: string | null | undefined,
+  instruments: ReadonlyArray<{ symbol: string; last_bar: string | null }> | undefined,
+): string | undefined {
+  if (selected) return selected;
+  if (endDate || !robotSymbol) return undefined;
+  return instruments?.find((item) => item.symbol === robotSymbol && item.last_bar)?.symbol;
+}
+
 export function Charts() {
   const tab = useUi((s) => s.tab) || 'candles';
   const setTab = useUi((s) => s.setTab);
@@ -56,7 +67,8 @@ export function Charts() {
     if (!visible.some((r) => r.id === selected)) setSelected(visible[0]?.id ?? '');
   }, [robots.data, mode, selected]);
   const robot = visible.find((r) => r.id === selected) ?? visible[0];
-  const marketSymbol = symbol || instruments.data?.find((item) => item.symbol === robot?.instrument)?.symbol;
+  const marketSymbol = chartMarketSymbol(symbol, endDate, robot?.market_symbol, instruments.data);
+  const waitingForRegistry = !symbol && !endDate && !!robot?.market_symbol && instruments.isPending;
   const candleKey = marketSymbol
     ? ['candles', 'market', marketSymbol, tf, windowDays, endDate]
     : ['candles', 'robot', robot?.id ?? '', tf, windowDays, endDate];
@@ -67,7 +79,7 @@ export function Charts() {
     queryFn: () => marketSymbol ? api.marketCandles(marketSymbol, tf, windowDays, endDate)
       .then((bars) => ({ candles: bars, symbol: marketSymbol }))
       : api.candles(tf, windowDays, robot?.id ?? '', endDate),
-    enabled: Boolean(symbol || robot),
+    enabled: Boolean(symbol || robot) && !waitingForRegistry,
     placeholderData: (previous, query) => {
       const key = query?.queryKey;
       return key?.[1] === candleKey[1] && key?.[2] === candleKey[2] && key?.[5] === endDate
@@ -75,6 +87,7 @@ export function Charts() {
     },
     refetchInterval: 30_000,
   });
+  const candlesLoading = waitingForRegistry || candles.isLoading;
   const flows = useQuery({
     queryKey: ['flows-charts'], queryFn: () => api.flows(''), refetchInterval: 30_000,
   });
@@ -269,7 +282,7 @@ export function Charts() {
                 </div>
               </div>
               {instruments.error && <ErrorBox error={instruments.error} />}
-              {candles.isLoading && <Loading />}
+              {candlesLoading && <Loading />}
               {candles.error && <ErrorBox error={candles.error} />}
               {!candles.isPlaceholderData && layers.trades && fills.error && <ErrorBox error={fills.error} />}
               {candleData.length ? (
@@ -278,7 +291,7 @@ export function Charts() {
                     data={candleData} markers={markers} onSelect={setSelectedBar}
                     isChangingPeriod={candles.isPlaceholderData} />
                 </Suspense>
-              ) : !candles.isLoading && !candles.error &&
+              ) : !candlesLoading && !candles.error &&
                 <div className="empty">Нет свечей за выбранный период</div>}
             </TabPanel>
             <TabPanel value="orders">
