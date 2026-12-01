@@ -1,9 +1,35 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Card, ErrorBox } from '../components/ui';
-import { api } from '../lib/api';
+import { api, type CollectionEvent } from '../lib/api';
 
 export const marketInstrumentsKey = ['market-instruments'];
+
+export function CollectionLog({ events }: { events: CollectionEvent[] }) {
+  const phaseLabel = {
+    recent: 'Текущая загрузка', history: 'Загрузка истории',
+    rolling: 'Сверка последних суток', archive: 'Сверка архива',
+  };
+  return (
+    <details>
+      <summary>Журнал котировок{events.some((event) => !event.resolved_at) && ' · есть сбои'}</summary>
+      {events.length === 0 && <p>Событий пока нет.</p>}
+      <ul className="space-y-1">
+        {events.map((event) => (
+          <li key={event.id}>
+            <strong>{phaseLabel[event.phase]}</strong>
+            <div>{event.range_start} → {event.range_end} МСК</div>
+            {event.resolved_at
+              ? <div>{event.failures ? 'Запрос восстановлен' : 'Сверка завершена'} · {event.resolved_at} МСК.
+                  Добавлено {event.inserted}, исправлено {event.corrected}.</div>
+              : <div>Ожидает повтора · {event.updated_at} МСК.</div>}
+            {event.failures > 0 && <div>Сбоев {event.failures} · {event.error}</div>}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
 
 export function MarketInstruments() {
   const client = useQueryClient();
@@ -59,6 +85,9 @@ export function MarketInstruments() {
             <div>Опрос проверен до: {row.recent_until ?? 'ожидается'} МСК</div>
             <div>История с {row.history_start}: {row.history_before?.slice(0, 10) === row.history_start
               ? 'диапазон запрошен у брокера' : `проверена назад до ${row.history_before ?? '—'}`}</div>
+            <div>Сверка последних суток до {row.rolling_checked_until ?? '—'} МСК</div>
+            <div>Сверка архива до {row.archive_checked_until ?? '—'} МСК</div>
+            <CollectionLog events={row.collection_events ?? []} />
             {(row.recent_error || row.history_error) &&
               <div role="status">{row.recent_error || row.history_error}</div>}
           </article>

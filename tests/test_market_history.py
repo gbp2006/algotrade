@@ -53,11 +53,44 @@ class MarketHistoryTests(unittest.TestCase):
             market_history.collect(self, self.row(), self.now, recent=True)
         self.assertIsNone(self.row()["recent_until"])
         self.assertTrue(self.row()["recent_error"])
-        market_history.collect(self, self.row(), self.now, recent=True)
+        market_history.collect(self, self.row(), self.now + dt.timedelta(minutes=1), recent=True)
+        self.assertEqual(self.calls[-1][3], "2026-11-30T11:00:00+00:00")
+        event = self.row()["collection_events"][0]
+        self.assertEqual((event["failures"], event["inserted"]), (1, 1))
+        self.assertTrue(event["resolved_at"])
         market_history.collect(self, self.row(), self.now + dt.timedelta(hours=1), recent=True)
         self.assertEqual(self.calls[-1][2], "2026-11-30T10:55:00+00:00")
         self.assertEqual(self.row()["recent_until"], "2026-11-30 15:00:00")
         self.assertFalse(self.row()["recent_error"])
+
+    def test_rolling_audit_repairs_partial_success_and_keeps_unreturned_bars(self):
+        index = pd.DatetimeIndex(["2026-11-30 11:00", "2026-11-30 11:01"])
+        first = pd.DataFrame(1.0, index=index, columns=store.COLS)
+        with patch.object(self, "bars", return_value=first):
+            market_history.collect(self, self.row(), self.now, recent=True)
+
+        index = pd.DatetimeIndex(["2026-11-30 11:00", "2026-11-30 11:02"])
+        partial_repair = pd.DataFrame(2.0, index=index, columns=store.COLS)
+        with patch.object(self, "bars", return_value=partial_repair) as bars:
+            market_history.audit(self, self.row(), self.now)
+            market_history.audit(self, self.row(), self.now + dt.timedelta(minutes=1))
+            self.assertEqual(bars.call_count, 1)
+        candles = store.read(self.symbol, source=market_history.SOURCE)
+        self.assertEqual(candles["close"].tolist(), [2.0, 1.0, 2.0])
+        event = self.row()["collection_events"][0]
+        self.assertEqual((event["phase"], event["inserted"], event["corrected"]), ("rolling", 1, 1))
+
+    def test_archive_audit_resumes_from_persisted_cursor_even_on_empty_reply(self):
+        with patch.object(self, "bars", return_value=pd.DataFrame()) as bars:
+            market_history.collect(self, self.row(), self.now, recent=True)
+            while self.row()["history_before"][:10] != self.row()["history_start"]:
+                market_history.collect(self, self.row(), self.now, recent=False)
+            market_history.audit(self, self.row(), self.now)
+            first_end = bars.call_args.args[3]
+            market_history.audit(self, self.row(), self.now)
+            self.assertEqual(bars.call_args.args[2], first_end)
+        self.assertEqual(self.row()["archive_checked_until"], "2026-11-15 00:00:00")
+        self.assertEqual(self.row()["collection_events"], [])
 
     def test_running_collector_discovers_new_robot_contract(self):
         symbol = "SiZ6@RTSX"

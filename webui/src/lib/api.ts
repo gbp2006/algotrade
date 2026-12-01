@@ -38,12 +38,27 @@ export const patchRequest = <T>(path: string, body: unknown): Promise<T> =>
 export const del = <T>(path: string): Promise<T> =>
   request<T>(path, { method: 'DELETE' });
 
+export type CollectionEvent = {
+  id: number;
+  phase: 'recent' | 'history' | 'rolling' | 'archive';
+  range_start: string;
+  range_end: string;
+  updated_at: string;
+  error: string | null;
+  failures: number;
+  inserted: number;
+  corrected: number;
+  resolved_at: string | null;
+};
+
 export const api = {
   marketInstruments: () => get<{
     symbol: string; name: string; history_start: string;
     history_before: string | null; recent_until: string | null;
     recent_error: string | null; history_error: string | null;
     first_bar: string | null; last_bar: string | null;
+    rolling_checked_until: string | null; archive_checked_until: string | null;
+    collection_events?: CollectionEvent[];
   }[]>('/api/market-instruments'),
   addMarketInstrument: (symbol: string, historyStart: string) =>
     post<{ symbol: string }>('/api/market-instruments', { symbol, history_start: historyStart }),

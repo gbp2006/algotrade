@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import datetime as dt
 import os
+from contextlib import nullcontext
 from pathlib import Path
 
 import pandas as pd
@@ -62,7 +63,7 @@ def _stamp(value=None) -> str:
 
 
 def upsert(df: pd.DataFrame, symbol: str, tf: str, source: str,
-           updated_at: str | None = None) -> int:
+           updated_at: str | None = None, *, connection=None) -> int:
     """Идемпотентная запись. Возвращает число реально изменённых строк."""
     if df is None or df.empty:
         return 0
@@ -74,7 +75,8 @@ def upsert(df: pd.DataFrame, symbol: str, tf: str, source: str,
          _stamp(r.updated_at) if per_row else stamp)
         for idx, r in df.iterrows()
     ]
-    with connect() as con:
+    with (connect() if connection is None else nullcontext(connection)) as con:
+        before = con.total_changes
         con.executemany("""
             INSERT INTO bars(symbol,tf,dt,source,o,h,l,c,v,updated_at)
             VALUES(?,?,?,?,?,?,?,?,?,?)
@@ -83,7 +85,7 @@ def upsert(df: pd.DataFrame, symbol: str, tf: str, source: str,
               updated_at=excluded.updated_at
             WHERE excluded.updated_at >= bars.updated_at
         """, rows)
-        changed = con.total_changes
+        changed = con.total_changes - before
         con.execute("""
             INSERT INTO meta(symbol,tf,source,last_dt,rows,imported_at)
             VALUES(?,?,?,?,?,?)
