@@ -31,11 +31,43 @@ export function CollectionLog({ events }: { events: CollectionEvent[] }) {
   );
 }
 
+const DEFAULT_HISTORY_START = '2021-01-01';
+
+export function HistoricalDownload({ symbol, historyStart }: { symbol: string; historyStart: string }) {
+  const client = useQueryClient();
+  const [selected, setSelected] = useState(historyStart);
+  const extend = useMutation({
+    mutationFn: (date: string) => api.addMarketInstrument(symbol, date),
+    onSuccess: () => client.invalidateQueries({ queryKey: marketInstrumentsKey }),
+  });
+  const canExtend = Boolean(selected && selected < historyStart);
+  return (
+    <details>
+      <summary>Историческая загрузка</summary>
+      <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
+        event.preventDefault();
+        if (canExtend && !extend.isPending) extend.mutate(selected);
+      }}>
+        <label>Догрузить историю с
+          <input className="input" type="date" required value={selected} max={historyStart}
+            onChange={(event) => { setSelected(event.target.value); extend.reset(); }} />
+        </label>
+        <button className="btn" type="submit" disabled={!canExtend || extend.isPending}>
+          Догрузить историю
+        </button>
+      </form>
+      <p>Чтобы расширить историю, выберите дату раньше {historyStart}.</p>
+      {extend.isSuccess && <p role="status">Новая дата сохранена. История догружается в фоне.</p>}
+      {extend.error && <ErrorBox error={extend.error} />}
+    </details>
+  );
+}
+
 export function MarketInstruments() {
   const client = useQueryClient();
   const [search, setSearch] = useState('');
   const [symbol, setSymbol] = useState('');
-  const [start, setStart] = useState('2021-01-01');
+  const [start, setStart] = useState(DEFAULT_HISTORY_START);
   const catalog = useQuery({
     queryKey: ['market-instrument-search', search],
     queryFn: () => api.instruments(search, 'all'),
@@ -87,6 +119,7 @@ export function MarketInstruments() {
               ? 'диапазон запрошен у брокера' : `проверена назад до ${row.history_before ?? '—'}`}</div>
             <div>Сверка последних суток до {row.rolling_checked_until ?? '—'} МСК</div>
             <div>Сверка архива до {row.archive_checked_until ?? '—'} МСК</div>
+            <HistoricalDownload symbol={row.symbol} historyStart={row.history_start} />
             <CollectionLog events={row.collection_events ?? []} />
             {(row.recent_error || row.history_error) &&
               <div role="status">{row.recent_error || row.history_error}</div>}

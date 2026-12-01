@@ -92,6 +92,20 @@ class MarketHistoryTests(unittest.TestCase):
         self.assertEqual(self.row()["archive_checked_until"], "2026-11-15 00:00:00")
         self.assertEqual(self.row()["collection_events"], [])
 
+    def test_earlier_date_extends_existing_instrument_without_reloading_recent_range(self):
+        with patch.object(self, "bars", return_value=pd.DataFrame()) as bars:
+            market_history.collect(self, self.row(), self.now, recent=True)
+            while self.row()["history_before"][:10] != self.row()["history_start"]:
+                market_history.collect(self, self.row(), self.now, recent=False)
+            old = self.row()
+            market_history.add(self.symbol, "Юань", dt.date(2026, 10, 30))
+            market_history.collect(self, self.row(), self.now, recent=False)
+            self.assertEqual(bars.call_args.args[2:], (
+                "2026-10-29T21:00:00+00:00", "2026-10-31T21:00:00+00:00",
+            ))
+        self.assertEqual(self.row()["recent_until"], old["recent_until"])
+        self.assertEqual(self.row()["history_before"], "2026-10-30 00:00:00")
+
     def test_running_collector_discovers_new_robot_contract(self):
         symbol = "SiZ6@RTSX"
         seen = []
