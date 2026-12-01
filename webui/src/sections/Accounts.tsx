@@ -357,8 +357,12 @@ export function Accounts() {
         </TabPanel>
         <TabPanel value="flows">
           <Card title="История операций">
-            <DataTable data={flows.data?.items ?? []} columns={flowColumns}
-              empty="Операций пока нет" />
+            {flows.isLoading && <Loading />}
+            {flows.error && <ErrorBox error={flows.error} />}
+            {flows.data && (
+              <DataTable data={flows.data.items ?? []} columns={flowColumns}
+                empty="Операций пока нет" />
+            )}
           </Card>
         </TabPanel>
       </Tabs>

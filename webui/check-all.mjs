@@ -635,6 +635,15 @@ for (const failingPath of ['/api/journal', '/api/cash-flows']) {
         return panel?.textContent.includes(shown) && !panel.textContent.includes(hidden);
       }, { timeout: 15000 }, failed ? failureMessage : emptyMessage, failed ? emptyMessage : failureMessage);
     }
+    if (failingPath === '/api/cash-flows') {
+      await historyPage.goto(`${base}/accounts`, { waitUntil: 'domcontentloaded', timeout: 30000 });
+      await historyPage.waitForSelector('button[role="tab"]', { timeout: 15000 });
+      if (!await clickButton(historyPage, 'Операции')) throw new Error('нет вкладки операций по счетам');
+      await historyPage.waitForFunction((message) => {
+        const panel = document.querySelector('[role="tabpanel"][data-state="active"]');
+        return panel?.textContent.includes(message) && !panel.textContent.includes('Операций пока нет');
+      }, { timeout: 15000 }, failureMessage);
+    }
   } catch (error) {
     problems.push(`история при сбое ${failingPath}: ${error.message}`);
   } finally {
