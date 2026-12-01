@@ -13,6 +13,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
+from urllib.parse import quote as encode_path
 
 import pandas as pd
 import requests
@@ -93,6 +94,28 @@ class FinamBroker:
         return cls(secret=resolve_service_secret(), account=account, **kwargs)
 
     # ---------- данные ----------
+    def schedule(self, symbol: str) -> list[dict]:
+        """Расписание точного инструмента: отсортированные интервалы в UTC."""
+        data = self._call("GET", f"/v1/assets/{encode_path(symbol, safe='@')}/schedule")
+        try:
+            if data["symbol"] != symbol:
+                raise ValueError("символ не совпадает")
+            sessions = []
+            for session in data.get("sessions", []):
+                interval = session["interval"]
+                start = datetime.fromisoformat(interval["start_time"].replace("Z", "+00:00"))
+                end = datetime.fromisoformat(interval["end_time"].replace("Z", "+00:00"))
+                kind = session["type"]
+                if not start.tzinfo or not end.tzinfo or start >= end:
+                    raise ValueError("неверные границы сессии")
+                if not isinstance(kind, str) or not kind:
+                    raise ValueError("не указан тип сессии")
+                sessions.append({"type": kind, "start": start.astimezone(timezone.utc),
+                                 "end": end.astimezone(timezone.utc)})
+        except (AttributeError, KeyError, TypeError, ValueError, OverflowError) as exc:
+            raise FinamError("Финам вернул некорректное расписание") from exc
+        return sorted(sessions, key=lambda session: (session["start"], session["end"]))
+
     def quote(self, symbol: str) -> Quote:
         j = self._call("GET", f"/v1/instruments/{symbol}/quotes/latest")
         q = j["quote"]

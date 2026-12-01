@@ -3,10 +3,11 @@
 import datetime as dt
 import logging
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel
 
 from algo import instruments_catalog, market_history
+from algo.broker.finam import FinamBroker
 from algo.instruments import INSTRUMENTS
 from algo.rollover_integration import front_symbol
 from algo.robot_store import RobotStore
@@ -86,3 +87,16 @@ def candles(symbol: str, tf: str = "M5", days: int = Query(2, ge=1, le=366),
     now = dt.datetime.now(market_history.MSK).replace(tzinfo=None)
     end = (min(now, dt.datetime.combine(end_date, dt.time.max)) if end_date else now)
     return {"candles": market_history.candles(symbol, tf, end - dt.timedelta(days=days), end)}
+
+
+@router.get("/schedule")
+def schedule(symbol: str, response: Response):
+    if not any(row["symbol"] == symbol for row in market_history.instruments(include_events=False)):
+        raise HTTPException(404, "инструмент не добавлен")
+    try:
+        sessions = FinamBroker.service(timeout=5).schedule(symbol)
+    except (OSError, RuntimeError, KeyError, ValueError) as exc:
+        LOG.warning("Не удалось получить расписание для %s (%s)", symbol, type(exc).__name__)
+        raise HTTPException(502, "Не удалось получить расписание Финама. Повторите запрос.") from exc
+    response.headers["Cache-Control"] = "no-store"
+    return {"checked_at": dt.datetime.now(dt.timezone.utc), "sessions": sessions}

@@ -51,6 +51,11 @@ export type CollectionEvent = {
   resolved_at: string | null;
 };
 
+export type MarketSchedule = {
+  checked_at: string;
+  sessions: { type: string; start: string; end: string }[];
+};
+
 export const api = {
   marketInstruments: () => get<{
     symbol: string; name: string; history_start: string;
@@ -62,6 +67,8 @@ export const api = {
   }[]>('/api/market-instruments'),
   addMarketInstrument: (symbol: string, historyStart: string) =>
     post<{ symbol: string }>('/api/market-instruments', { symbol, history_start: historyStart }),
+  marketSchedule: (symbol: string) =>
+    get<MarketSchedule>(`/api/market-instruments/schedule?${new URLSearchParams({ symbol })}`),
   marketCandles: (symbol: string, tf: string, days: number, endDate: string) =>
     get<{ candles: [string, number, number, number, number][] }>(
       `/api/market-instruments/candles?${new URLSearchParams({

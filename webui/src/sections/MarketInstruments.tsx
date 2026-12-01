@@ -1,9 +1,61 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Card, ErrorBox } from '../components/ui';
-import { api, type CollectionEvent } from '../lib/api';
+import { api, type CollectionEvent, type MarketSchedule } from '../lib/api';
 
 export const marketInstrumentsKey = ['market-instruments'];
+
+const sessionTime = new Intl.DateTimeFormat('ru-RU', {
+  timeZone: 'Europe/Moscow', day: '2-digit', month: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit',
+});
+
+const sessionLabels: Record<string, string> = {
+  CLOSED: 'Торги закрыты', CLEARING: 'Клиринг', OPENING_AUCTION: 'Аукцион открытия',
+  CLOSING_AUCTION: 'Аукцион закрытия', EARLY_TRADING: 'Утренние торги',
+  CORE_TRADING: 'Основные торги', LATE_TRADING: 'Вечерние торги',
+};
+
+const sessionLabel = (type: string) => sessionLabels[type] ?? type;
+const formatSessionTime = (time: string) => sessionTime.format(new Date(time));
+
+export function ScheduleSnapshot({ schedule }: { schedule: MarketSchedule }) {
+  const checkedAt = Date.parse(schedule.checked_at);
+  const current = schedule.sessions.filter((session) =>
+    Date.parse(session.start) <= checkedAt && checkedAt < Date.parse(session.end));
+  const until = Math.max(...schedule.sessions.map((session) => Date.parse(session.end)));
+  return (
+    <div>
+      <p>На {formatSessionTime(schedule.checked_at)} МСК по расписанию Финама ·{' '}
+        {current.map((session) => sessionLabel(session.type)).join(', ') || 'Нет данных о сессии'}</p>
+      {schedule.sessions.length > 0 && (
+        <details>
+          <summary>Интервалы до {sessionTime.format(until)} МСК</summary>
+          <ul className="max-h-64 overflow-auto">
+            {schedule.sessions.map((session) => (
+              <li key={`${session.start}-${session.end}-${session.type}`}>
+                {formatSessionTime(session.start)} → {formatSessionTime(session.end)} · {sessionLabel(session.type)}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
+function TradingSchedule({ symbol }: { symbol: string }) {
+  const schedule = useMutation({ mutationFn: () => api.marketSchedule(symbol) });
+  return (
+    <div>
+      <button className="btn" type="button" disabled={schedule.isPending} onClick={() => schedule.mutate()}>
+        {schedule.isPending ? 'Запрашиваем расписание…' : 'Проверить торговую сессию'}
+      </button>
+      {schedule.data && <ScheduleSnapshot schedule={schedule.data} />}
+      {schedule.error && <ErrorBox error={schedule.error} />}
+    </div>
+  );
+}
 
 export function CollectionLog({ events }: { events: CollectionEvent[] }) {
   const phaseLabel = {
@@ -113,6 +165,7 @@ export function MarketInstruments() {
         {(instruments.data ?? []).map((row) => (
           <article className="rounded border border-line p-2" key={row.symbol}>
             <strong>{row.symbol} · {row.name}</strong>
+            <TradingSchedule symbol={row.symbol} />
             <div>Свечи: {row.first_bar ?? '—'} → {row.last_bar ?? '—'} МСК</div>
             <div>Опрос проверен до: {row.recent_until ?? 'ожидается'} МСК</div>
             <div>История с {row.history_start}: {row.history_before?.slice(0, 10) === row.history_start

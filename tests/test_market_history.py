@@ -8,9 +8,12 @@ from pathlib import Path
 from unittest.mock import patch
 
 import pandas as pd
+from fastapi import HTTPException, Response
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from algo import market_events, market_history, store
+from algo.broker.finam import FinamBroker
+from web import market_history_api
 
 
 class MarketHistoryTests(unittest.TestCase):
@@ -33,6 +36,40 @@ class MarketHistoryTests(unittest.TestCase):
 
     def row(self):
         return market_history.instruments()[0]
+
+    def test_schedule_reads_the_exact_registered_contract_without_caching(self):
+        response = Response()
+        broker = FinamBroker(secret="test")
+        payload = {"symbol": self.symbol, "sessions": [
+            {"type": "CORE_TRADING", "interval": {
+                "start_time": "2026-12-01T06:00:00Z", "end_time": "2026-12-01T16:00:00Z"}},
+            {"type": "EARLY_TRADING", "interval": {
+                "start_time": "2026-12-01T07:00:00+03:00", "end_time": "2026-12-01T06:00:00Z"}},
+        ]}
+        with patch.object(FinamBroker, "service", return_value=broker), \
+                patch.object(broker, "_call", return_value=payload) as call:
+            result = market_history_api.schedule(self.symbol, response)
+        call.assert_called_once_with("GET", f"/v1/assets/{self.symbol}/schedule")
+        self.assertEqual(response.headers["cache-control"], "no-store")
+        self.assertEqual(result["checked_at"].tzinfo, dt.timezone.utc)
+        self.assertEqual([session["type"] for session in result["sessions"]],
+                         ["EARLY_TRADING", "CORE_TRADING"])
+        self.assertEqual(result["sessions"][0]["start"].isoformat(), "2026-12-01T04:00:00+00:00")
+
+    def test_schedule_handles_missing_invalid_and_empty_data(self):
+        broker = FinamBroker(secret="test")
+        with patch.object(FinamBroker, "service", return_value=broker) as service:
+            with self.assertRaises(HTTPException) as unknown:
+                market_history_api.schedule("OTHER@RTSX", Response())
+            self.assertEqual(unknown.exception.status_code, 404)
+            service.assert_not_called()
+            with patch.object(broker, "_call", return_value={"symbol": "OTHER@RTSX"}):
+                with self.assertLogs("web.market_history_api", level="WARNING"):
+                    with self.assertRaises(HTTPException) as invalid:
+                        market_history_api.schedule(self.symbol, Response())
+                self.assertEqual(invalid.exception.status_code, 502)
+            with patch.object(broker, "_call", return_value={"symbol": self.symbol}):
+                self.assertEqual(market_history_api.schedule(self.symbol, Response())["sessions"], [])
 
     def test_history_does_not_move_recent_cursor_and_excludes_open_minute(self):
         market_history.collect(self, self.row(), self.now, recent=True)
