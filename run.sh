@@ -19,6 +19,11 @@ case "${1:-help}" in
     done
     echo "OK: $count тестовых файлов"
     ;;
+  verify)
+    "$0" test-quiet
+    (cd webui && npx vitest run --reporter=dot)
+    (cd webui && npx vite build --logLevel warn)
+    ;;
   check)  "$PY" scripts/01_data_check.py "${2:-CNYRUBF.txt}" ;;
   data-qa) "$PY" scripts/47_data_qa.py ;;
   update) "$PY" scripts/10_append_iss.py ;;
@@ -76,6 +81,7 @@ usage: ./run.sh <команда>
 
   test        юнит-тесты движка, хранилища, брокера и бумажного контура
   test-quiet  то же, но одна строка итога при успехе (экономит контекст агентам)
+  verify      единый локальный прогон: test-quiet + vitest + vite build
   check    качество данных (по умолчанию CNYRUBF.txt)
   data-qa  дубли, стык месяцев, ISS против архива и живого фида
   update       добрать свежие бары с MOEX ISS (независимый архив)

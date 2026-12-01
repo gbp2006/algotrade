@@ -110,6 +110,7 @@ curl http://192.168.0.230/api/health
 ## 3. Команды
 
 ```bash
+./run.sh verify          # единый локальный прогон: test-quiet + vitest + vite build
 ./run.sh test            # все Python-тесты
 ./run.sh test-quiet      # то же, компактный вывод для агентов
 cd webui && npm test     # Vitest (для агентов: npx vitest run --reporter=dot)
