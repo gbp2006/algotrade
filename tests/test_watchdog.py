@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -19,6 +21,35 @@ wd = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(wd)
 
 class TestWatchdog(unittest.TestCase):
+    def test_runs_as_script_without_pythonpath(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script = root / "scripts" / "40_watchdog.py"
+            script.parent.mkdir()
+            shutil.copyfile(ROOT / "scripts" / script.name, script)
+            package = root / "algo"
+            package.mkdir()
+            (package / "__init__.py").touch()
+            (package / "market_history.py").write_text(
+                "from datetime import datetime, timezone\n"
+                "MSK = timezone.utc\n"
+                "def instruments():\n"
+                "    return [{'symbol': 'test', 'last_bar': '2026-11-20 23:49:00',\n"
+                "             'recent_until': datetime.now(MSK).isoformat()[:19]}]\n",
+                encoding="utf-8",
+            )
+
+            proc = subprocess.run(
+                [sys.executable, "-I", str(script)], cwd=root,
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertIn(proc.returncode, (0, 2), proc.stderr)
+            report = json.loads((root / "results" / "health.json").read_text(encoding="utf-8"))
+            self.assertEqual(report["data_date"], "2026-11-20")
+            self.assertEqual(report["warnings"], [
+                "бэкапы: нет сведений о последнем снимке (results/backup.json)",
+            ])
+
     def test_finam_health_uses_poll_cursor_after_market_close(self):
         from algo.market_history import MSK
 
