@@ -1,6 +1,8 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, it, vi } from 'vitest';
-import { RobotJournal } from './Robots';
+import { afterEach, expect, it, vi } from 'vitest';
+import { keys } from '../lib/api';
+import { RobotJournal, Robots } from './Robots';
 
 const query = {
   isPending: false,
@@ -9,6 +11,26 @@ const query = {
   error: null,
   refetch: vi.fn(),
 };
+
+afterEach(() => vi.unstubAllGlobals());
+
+it('keeps archived robots visible and offers deletion only for paper robots', () => {
+  vi.stubGlobal('window', { location: { pathname: '/ui/robots' } });
+  const renderRobot = (status: string, mode: string) => {
+    const client = new QueryClient();
+    client.setQueryData(keys.robots, [{ id: 'test-robot', status, mode }]);
+    return renderToStaticMarkup(
+      <QueryClientProvider client={client}><Robots /></QueryClientProvider>,
+    );
+  };
+  const liveArchive = renderRobot('archived', 'live');
+  expect(liveArchive).toContain('В архиве');
+  expect(liveArchive).not.toContain('Старт · торговать');
+  expect(liveArchive).not.toContain('Переименовать');
+  expect(liveArchive).not.toContain('Удалить');
+  expect(renderRobot('archived', 'paper')).toContain('Удалить');
+  expect(renderRobot('active', 'live')).toContain('>В архив</button>');
+});
 
 it('distinguishes an unselected robot, a pending request and an empty journal', () => {
   const labels = { prompt: 'Выберите робота', empty: 'Решений пока нет' };

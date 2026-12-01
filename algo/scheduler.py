@@ -384,7 +384,7 @@ def run_once(now: datetime | None = None, execute: bool | None = None,
                 stamp = slot.strftime("%Y-%m-%d %H:%M")
                 run_id = st.claim_run(job.id, stamp)
                 if run_id is None:
-                    continue  # уже взято или выполнено
+                    continue  # слот занят или задание выключено после загрузки списка
                 fired.append(job.id)
                 state[job.id] = stamp
                 if not is_real(job, execute):

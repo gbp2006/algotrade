@@ -783,15 +783,13 @@ class RobotStore:
         return cur.rowcount > 0
 
     def claim_run(self, job_id: str, slot: str) -> int | None:
-        """Атомарно занять слот. None — уже запущено/завершено."""
+        """Атомарно занять свободный слот включённого задания."""
         with self._conn() as c:
-            try:
-                cur = c.execute(
-                    "INSERT INTO scheduler_runs(job_id,slot,status,attempts) "
-                    "VALUES (?,?,'claimed',0)", (job_id, slot))
-            except sqlite3.IntegrityError:
-                return None
-            return int(cur.lastrowid)
+            cur = c.execute(
+                "INSERT INTO scheduler_runs(job_id,slot,status,attempts) "
+                "SELECT id,?,'claimed',0 FROM scheduler_jobs WHERE id=? AND enabled=1 "
+                "ON CONFLICT(job_id,slot) DO NOTHING", (slot, job_id))
+            return int(cur.lastrowid) if cur.rowcount else None
 
     def get_run(self, run_id: int) -> dict | None:
         """Одна запись журнала запусков (чтение)."""

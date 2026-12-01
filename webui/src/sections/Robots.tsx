@@ -121,7 +121,13 @@ export function Robots() {
   });
   const action = useMutation({
     mutationFn: ({ id, name }: { id: string; name: string }) => api.instanceAction(id, name),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: keys.robots }),
+    onSuccess: (_data, { name }) => {
+      if (name === 'archive') {
+        setNotice('Робот в архиве. Его расписание выключено.');
+        return queryClient.invalidateQueries();
+      }
+      return queryClient.invalidateQueries({ queryKey: keys.robots });
+    },
     // Раньше ошибка старта (например, отсутствующий pricing) пропадала молча.
     onError: (error) => setNotice(`Ошибка действия робота: ${error.message}`),
   });
@@ -188,6 +194,7 @@ export function Robots() {
     { accessorKey: 'account', header: 'Счёт', cell: ({ row }) => (
       <select className="input w-auto max-w-[150px] text-[11px]"
         value={row.original.account ?? ''} title="Сменить счёт робота"
+        disabled={row.original.status === 'archived'}
         onChange={(e) => {
           const next = e.target.value;
           if (window.confirm(`Перевести робота ${row.original.id} на счёт ${next || 'без счёта'}?`)) {
@@ -207,6 +214,13 @@ export function Robots() {
     { id: 'actions', header: 'Управление', enableSorting: false, cell: ({ row }) => {
       const robot = row.original;
       const act = (name: string) => action.mutate({ id: robot.id, name });
+      const deleteButton = robot.mode !== 'live'
+        && (robot.status === 'draft' || robot.status === 'archived')
+        && <button className="btn-danger"
+          onClick={() => { if (window.confirm(`Удалить ${robot.id} из базы? Журнал сделок не трогается.`)) remove.mutate(robot.id); }}>
+          Удалить
+        </button>;
+      if (robot.status === 'archived') return deleteButton || null;
       return (
       <div className="flex max-w-[560px] flex-wrap gap-1">
         {robot.status !== 'active' ? (
@@ -229,15 +243,17 @@ export function Robots() {
               version: fresh.version ?? 1, description: fresh.description || '' });
           });
         }}>Переименовать</button>
-        <button className="btn" onClick={() => act('archive')}>В архив</button>
+        <button className="btn" disabled={action.isPending && action.variables?.id === robot.id}
+          onClick={() => {
+            if (window.confirm(`Архивировать ${robot.id}? Расписание выключится. Открытые позиции сохранятся.`)) {
+              act('archive');
+            }
+          }}>В архив</button>
         {robot.mode === 'live' && robot.status === 'active' && <button className="btn"
           onClick={() => { if (window.confirm(`Закрыть позиции робота ${robot.id}? Заявка уйдёт брокеру.`)) act('close'); }}>
           Закрыть позиции
         </button>}
-        {(robot.status === 'draft' || robot.status === 'archived') && <button className="btn-danger"
-          onClick={() => { if (window.confirm(`Удалить ${robot.id} из базы? Журнал сделок не трогается.`)) remove.mutate(robot.id); }}>
-          Удалить
-        </button>}
+        {deleteButton}
       </div>
       );
     } },

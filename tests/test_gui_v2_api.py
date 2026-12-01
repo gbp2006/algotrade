@@ -50,6 +50,21 @@ class TestGuiV2Api(unittest.TestCase):
         self.assertEqual([job["id"] for job in self.store.list_jobs(enabled_only=True)],
                          ["unrelated"])
 
+    def test_scheduler_cannot_claim_cached_job_after_archive(self):
+        self.store.upsert_job({
+            "id": "primary", "owner": "old-bot", "command": "./run.sh test",
+            "times": ["13:50"], "enabled": True,
+        })
+        job = self.store.list_jobs(enabled_only=True)[0]
+        first_slot = "2026-12-01 13:50"
+        self.assertIsNotNone(self.store.claim_run(job["id"], first_slot))
+        self.assertIsNone(self.store.claim_run(job["id"], first_slot))
+
+        ia.action_view(self.store, "old-bot", "archive")
+
+        self.assertIsNone(self.store.claim_run(job["id"], "2026-12-02 13:50"))
+        self.assertEqual([run["slot"] for run in self.store.list_runs()], [first_slot])
+
     def test_account_analytics_has_no_virtual_contour(self):
         self.store.set_runtime("old-bot", {"position": 3, "equity": 203000})
         data = ia.account_analytics(self.store)
