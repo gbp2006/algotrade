@@ -111,7 +111,8 @@ curl http://192.168.0.230/api/health
 
 ```bash
 ./run.sh test            # все Python-тесты
-cd webui && npm test     # Vitest
+./run.sh test-quiet      # то же, компактный вывод для агентов
+cd webui && npm test     # Vitest (для агентов: npx vitest run --reporter=dot)
 cd webui && npm run build# сборка в webui/dist
 ./run.sh check-ui       # headless: 7 разделов, вкладки, правка счёта, deep-link, 0 ошибок JS
                         # (с паролем: ALGO_UI_USER=admin ALGO_UI_PASSWORD=... ./run.sh check-ui)

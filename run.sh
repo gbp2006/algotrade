@@ -11,6 +11,14 @@ fi
 
 case "${1:-help}" in
   test)   for f in tests/test_*.py; do "$PY" "$f" || exit 1; done ;;
+  test-quiet)
+    count=0
+    for f in tests/test_*.py; do
+      out=$("$PY" "$f" 2>&1) || { echo "$out"; echo "FAIL: $f" >&2; exit 1; }
+      count=$((count + 1))
+    done
+    echo "OK: $count тестовых файлов"
+    ;;
   check)  "$PY" scripts/01_data_check.py "${2:-CNYRUBF.txt}" ;;
   data-qa) "$PY" scripts/47_data_qa.py ;;
   update) "$PY" scripts/10_append_iss.py ;;
@@ -66,7 +74,8 @@ case "${1:-help}" in
     cat <<'EOF'
 usage: ./run.sh <команда>
 
-  test     юнит-тесты движка, хранилища, брокера и бумажного контура
+  test        юнит-тесты движка, хранилища, брокера и бумажного контура
+  test-quiet  то же, но одна строка итога при успехе (экономит контекст агентам)
   check    качество данных (по умолчанию CNYRUBF.txt)
   data-qa  дубли, стык месяцев, ISS против архива и живого фида
   update       добрать свежие бары с MOEX ISS (независимый архив)
