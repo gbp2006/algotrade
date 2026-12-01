@@ -127,7 +127,7 @@ export function TradingCandles({ data, markers, onSelect }: {
   const draw = (name: string) => chartRef.current?.createOverlay({ name, groupId: 'drawings' }, 'candle_pane');
 
   return <div ref={panel} role="group" aria-label="График свечей"
-    className="bg-surface fullscreen:flex fullscreen:flex-col">
+    className="bg-surface [&:fullscreen]:flex [&:fullscreen]:flex-col">
     <div className="mb-2 flex flex-wrap gap-2">
       <select className="input" aria-label="Вид баров" defaultValue={CandleType.CandleSolid}
         onChange={(event) => chartRef.current?.setStyles({ candle: { type: event.target.value as CandleType } })}>
