@@ -248,7 +248,7 @@ class TestAccountIsolation(_LiveEventsIsolated, unittest.TestCase):
                             for n in data["notes"]))
 
 
-    def test_no_equity_links_decision_as_skipped(self):
+    def test_empty_account_links_decision_without_alert(self):
         settings = lc.parse_settings({
             "defaults": {"pricing": "signal"},
             "accounts": {"A1": {}},
@@ -272,13 +272,15 @@ class TestAccountIsolation(_LiveEventsIsolated, unittest.TestCase):
                 mock.patch.object(mod, "SUMMARY", Path(tmp) / "live_run.json"),
                 mock.patch.object(mod, "write_summary"),
                 mock.patch.object(mod, "sync_live_runtime", return_value=[]),
+                mock.patch.object(mod.live_events, "record"),
             )
             with ExitStack() as stack:
                 for patcher in patches:
                     stack.enter_context(patcher)
                 self.assertEqual(mod.main([]), 0)
+                mod.live_events.record.assert_not_called()
         store.link_decision.assert_called_once_with(
-            "sig-1", "", "skipped", mock.ANY)
+            "sig-1", "", "skipped", "A1: пустой счёт")
 
 
 class TestPerInstanceRun(_LiveEventsIsolated, unittest.TestCase):

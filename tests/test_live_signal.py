@@ -211,7 +211,8 @@ class TestLiveSignal(unittest.TestCase):
             broker = FakeBroker(bars)
             msk = timezone(timedelta(hours=3))
             with mock.patch.object(sig.market, "init_db"), \
-                 mock.patch.object(sig.market, "upsert") as upsert:
+                 mock.patch.object(sig.market, "upsert") as upsert, \
+                 mock.patch.object(sig.market_events, "is_confirmed", return_value=False) as confirmed:
                 # В 13:30:10 свеча 13:30 ещё формируется -> пропускаем.
                 plans_early, notes_early, _ = sig.collect(
                     store, settings, date(2026, 11, 27), broker,
@@ -222,13 +223,66 @@ class TestLiveSignal(unittest.TestCase):
                 upserted_m5 = upsert.call_args_list[0].args[0]
                 self.assertEqual(upserted_m5.index.max(), pd.Timestamp("2026-11-27 13:25"))
 
-                # В 13:35:00 свеча 13:30 закрылась -> появляется сигнал.
-                plans_ok, notes_ok, _ = sig.collect(
-                    store, settings, date(2026, 11, 27), broker,
-                    now=datetime(2026, 11, 27, 13, 35, 0, tzinfo=msk),
+                # Граница свечи по часам ещё не означает публикацию у брокера.
+                scheduled = {"slot_time": "13:35",
+                             "now": datetime(2026, 11, 27, 13, 35, 18, tzinfo=msk)}
+                broker.calls.clear()
+                plans_wait, notes_wait, recorded = sig.collect(
+                    store, settings, date(2026, 11, 27), broker, **scheduled,
                 )
+                self.assertEqual((plans_wait, recorded), ({}, []))
+                self.assertIn("закрытие M5 13:30 по CNYRUBF@RTSX не подтверждено", notes_wait[0])
+                self.assertEqual(broker.calls, [])
+                confirmed.assert_called_once_with(
+                    "CNYRUBF@RTSX", datetime(2026, 11, 27, 13, 34),
+                    as_of=datetime(2026, 11, 27, 13, 35, 18),
+                )
+
+                confirmed.return_value = True
+                plans_missing, notes_missing, recorded = sig.collect(
+                    store, settings, date(2026, 11, 27),
+                    FakeBroker(bars.drop(pd.Timestamp("2026-11-27 13:30"))), **scheduled,
+                )
+                self.assertEqual((plans_missing, recorded), ({}, []))
+                self.assertIn("Финам не вернул M5 13:30", notes_missing[0])
+
+                # Подтверждение пришло, а в ответе Финама есть точная свеча входа.
+                plans_ok, notes_ok, _ = sig.collect(
+                    store, settings, date(2026, 11, 27), broker, **scheduled,
+                )
+                scheduled["now"] += timedelta(minutes=1)
+                plans_late, notes_late, recorded = sig.collect(
+                    store, settings, date(2026, 11, 27), broker, **scheduled,
+                )
+                self.assertEqual((plans_late, recorded), ({}, []))
+                self.assertIn("не подтверждено в минуту слота", notes_late[0])
             self.assertEqual(notes_ok, [])
             self.assertEqual(next(iter(plans_ok.values()))["CNYRUBF@RTSX"]["target"], 1)
+
+    def test_wait_for_entry_close_until_confirmation_or_end_of_slot(self):
+        bar = pd.Timestamp("2026-11-27 13:30")
+        symbol = "CNYRUBF@RTSX"
+        with mock.patch.object(sig.time, "sleep") as sleep, \
+             mock.patch.object(sig.market_events, "is_confirmed",
+                               side_effect=[False, True]) as confirmed, \
+             mock.patch.object(sig, "_now_msk", side_effect=[
+                 datetime(2026, 11, 27, 13, 35, 15),
+                 datetime(2026, 11, 27, 13, 35, 17),
+             ]):
+            self.assertTrue(sig._await_entry_close(symbol, bar, None))
+            sleep.assert_called_once_with(2)
+            self.assertEqual(confirmed.call_count, 2)
+
+        with mock.patch.object(sig.time, "sleep") as sleep, \
+             mock.patch.object(sig.market_events, "is_confirmed",
+                               return_value=False) as confirmed, \
+             mock.patch.object(sig, "_now_msk", side_effect=[
+                 datetime(2026, 11, 27, 13, 35, 59),
+                 datetime(2026, 11, 27, 13, 36),
+             ]):
+            self.assertFalse(sig._await_entry_close(symbol, bar, None))
+            sleep.assert_called_once_with(1)
+            self.assertEqual(confirmed.call_count, 1)
 
     def test_morning_and_friday_exits_work_in_live_signal(self):
         with tempfile.TemporaryDirectory() as tmp:

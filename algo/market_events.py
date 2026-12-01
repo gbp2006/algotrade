@@ -73,6 +73,15 @@ def latest_id(symbol: str) -> int:
         """, (symbol,)).fetchone()[0]
 
 
+def is_confirmed(symbol: str, minute: datetime, *, as_of: datetime) -> bool:
+    """Проверить событие точного символа и минуты на момент МСК."""
+    with closing(store.connect()) as con:
+        return con.execute("""
+            SELECT 1 FROM market_minute_events
+            WHERE symbol=? AND minute=? AND observed_at<=?
+        """, (symbol, minute.isoformat(" "), as_of.isoformat(" "))).fetchone() is not None
+
+
 def read_since(symbol: str, after_id: int, *, limit: int = 100) -> list[MinuteClosed]:
     """Прочитать страницу событий после курсора в порядке сохранения."""
     if limit < 1:

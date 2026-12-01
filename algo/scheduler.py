@@ -17,8 +17,8 @@
 - при сбое — повторы с задержкой, результат пишется в `scheduler_runs`;
 - пропущенные слоты не догоняются автоматически: автоматический catch-up
   для реальной торговли запрещён (ADR 30.11), ручной повтор не предусмотрен;
-- слот робота не запускается без подтверждённого equity счёта (`SKIP-FUNDS`,
-  статус `skipped` в `scheduler_runs`, без ретраев) — ADR 30.11.
+- слот робота без доступного капитала получает статус `skipped` без ретраев;
+  подтверждённый ноль остаётся только в журнале запусков — ADR 30.11.
 Останов торговли — только через панель (`live_control`, «Стоп» робота);
 файловый STOP убран из боевого контура (ADR 29.11).
 """
@@ -159,8 +159,14 @@ def _store() -> RobotStore:
     return RobotStore()
 
 
-def funds_skip(job: Job, st: RobotStore) -> str | None:
-    """Причина, по которой слот робота нельзя запускать: нет денег на счёте.
+@dataclass(frozen=True)
+class FundsSkip:
+    reason: str
+    empty_account: bool = False
+
+
+def funds_skip(job: Job, st: RobotStore) -> FundsSkip | None:
+    """Причина пропуска слота и признак подтверждённого пустого счёта.
 
     Проверка только читает equity через брокера и не меняет состояние роботов.
     При недоступном ответе слот тоже пропускается: заявки без подтверждённых
@@ -176,9 +182,9 @@ def funds_skip(job: Job, st: RobotStore) -> str | None:
         return None
     acc = next((a for a in st.list_accounts() if str(a.get("id")) == acc_id), None)
     if acc is None:
-        return f"{acc_id}: счёт не описан в store"
+        return FundsSkip(f"{acc_id}: счёт не описан в store")
     if str(acc.get("mode") or "LIVE").upper() != "LIVE" or not acc.get("enabled", 1):
-        return f"{acc_id}: счёт выключен или не LIVE"
+        return FundsSkip(f"{acc_id}: счёт выключен или не LIVE")
     try:
         from .broker.finam import FinamBroker
         from .broker.live_guard import account_equity
@@ -188,9 +194,13 @@ def funds_skip(job: Job, st: RobotStore) -> str | None:
         broker = FinamBroker(secret=resolve_secret(key_ref), account=acc_id)
         equity = account_equity(broker, acc_id)
     except Exception as exc:  # noqa: BLE001 — нет ответа = нет подтверждённых денег
-        return f"{acc_id}: не удалось проверить equity ({type(exc).__name__})"[:200]
-    if not equity or float(equity) <= 0:
-        return f"{acc_id}: нет equity счёта — задание пропущено"
+        return FundsSkip(f"{acc_id}: не удалось проверить капитал ({type(exc).__name__})")
+    if equity is None:
+        return FundsSkip(f"{acc_id}: брокер не подтвердил капитал")
+    if equity == 0:
+        return FundsSkip(f"{acc_id}: пустой счёт", empty_account=True)
+    if equity < 0:
+        return FundsSkip(f"{acc_id}: отрицательный капитал")
     return None
 
 
@@ -388,8 +398,9 @@ def run_once(now: datetime | None = None, execute: bool | None = None,
                     continue
                 no_funds = funds_skip(job, st)
                 if no_funds:
-                    _log(f"SKIP-FUNDS {job.id}: {no_funds}")
-                    st.finish_run(run_id, "skipped", no_funds)
+                    if not no_funds.empty_account:
+                        _log(f"SKIP-FUNDS {job.id}: {no_funds.reason}")
+                    st.finish_run(run_id, "skipped", no_funds.reason)
                     continue
                 _log(f"RUN {job.id}: {job.command} (slot {stamp})")
                 pool.submit(_execute, job, slot, run_id, st)

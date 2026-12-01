@@ -331,8 +331,14 @@ def main(argv: list[str] | None = None) -> int:
                 link_decisions(store, symbols, status="skipped", reason=note)
                 continue
             equity = account_equity(broker, acc_id)
+            if equity == 0:
+                note = f"{acc_id}: пустой счёт"
+                notes.append(note)
+                link_decisions(store, symbols, status="skipped", reason=note)
+                continue
             if equity is None or equity <= 0:
-                note = f"{acc_id}: нет equity счёта — заявок нет"
+                reason = "брокер не подтвердил капитал" if equity is None else "отрицательный капитал"
+                note = f"{acc_id}: {reason} — заявок нет"
                 notes.append(note)
                 print(note)
                 live_events.record(day, owner_id or acc_id, "account_skip", note)

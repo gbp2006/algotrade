@@ -155,10 +155,13 @@ class TestScheduler(unittest.TestCase):
             from algo.broker import live_guard as guard_mod  # noqa: PLC0415
             with mock.patch("algo.broker.secrets.resolve_secret", return_value="s"), \
                  mock.patch.object(finam_mod, "FinamBroker"), \
-                 mock.patch.object(guard_mod, "account_equity", return_value=0.0):
-                reason = sch.funds_skip(job, store)
-            self.assertIsNotNone(reason)
-            self.assertIn("нет equity", reason)
+                 mock.patch.object(guard_mod, "account_equity") as equity:
+                equity.return_value = 0.0
+                self.assertEqual(sch.funds_skip(job, store),
+                                 sch.FundsSkip("211: пустой счёт", empty_account=True))
+                equity.return_value = None
+                self.assertEqual(sch.funds_skip(job, store),
+                                 sch.FundsSkip("211: брокер не подтвердил капитал"))
 
     def test_zero_equity_slot_is_not_executed(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -172,16 +175,20 @@ class TestScheduler(unittest.TestCase):
                  mock.patch.dict("os.environ", {"ALGO_SCHEDULER_MODE": "robots"},
                                  clear=True), \
                  mock.patch.object(sch, "funds_skip",
-                                   return_value="211: нет equity счёта"), \
+                                   side_effect=[sch.FundsSkip("211: пустой счёт", empty_account=True),
+                                                sch.FundsSkip("211: брокер не подтвердил капитал")]), \
                  mock.patch.object(sch.subprocess, "run") as run:
                 fired = sch.run_once(datetime(2026, 11, 25, 13, 55),
                                      execute=True, store=store)
+                self.assertFalse((tmp / "scheduler.log").exists())
+                sch.run_once(datetime(2026, 11, 26, 13, 55),
+                             execute=True, store=store)
             self.assertIn("inst:r1:schedule", fired)
             self.assertEqual(run.call_count, 0)
             runs = store.list_runs()
-            self.assertEqual(runs[0]["status"], "skipped")
-            self.assertIn("нет equity", runs[0]["detail"])
-            self.assertIn("SKIP-FUNDS", (tmp / "scheduler.log").read_text())
+            self.assertEqual([r["status"] for r in runs], ["skipped", "skipped"])
+            self.assertIn("пустой счёт", runs[1]["detail"])
+            self.assertIn("брокер не подтвердил капитал", (tmp / "scheduler.log").read_text())
 
     def test_job_owner_is_passed_to_runner(self):
         job = sch.Job(id="inst:r1:schedule", command="./run.sh live-run", owner="r1")

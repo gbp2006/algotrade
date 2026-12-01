@@ -14,11 +14,13 @@ from __future__ import annotations
 
 import datetime as dt
 import os
+import time
 import uuid
 from typing import Any
 
 import pandas as pd
 
+from . import market_events
 from . import store as market
 from .channel_live import channel_decision
 from .configs import Config
@@ -53,6 +55,44 @@ def _now_msk(now: dt.datetime | None = None) -> dt.datetime:
     if now.tzinfo is None:
         return now
     return now.astimezone(MSK).replace(tzinfo=None)
+
+
+def _entry_bar(cfg: Config, day: dt.date, slot: str) -> pd.Timestamp | None:
+    """Метка свечи, если слот входа назначен на минуту её закрытия."""
+    params = cfg.params
+    if not slot or (params.get("close_friday") and slot == FRIDAY_EXIT_TIME):
+        return None
+    if params.get("hold") == "morning" and slot == str(params.get("exit") or "10:20"):
+        return None
+    if cfg.strategy == "donchian":
+        entry = params.get("entry_time", "13:55")
+    elif cfg.strategy == "universal" or (cfg.strategy == "prostushka"
+                                         and int(params.get("timeframe", 5)) == 5):
+        entry = params.get("entry")
+    else:
+        return None
+    if not entry:
+        return None
+    bar = pd.Timestamp(f"{day} {entry}").ceil("5min")
+    ending = bar + pd.Timedelta(minutes=5)
+    if ending.date() == day and ending.strftime("%H:%M") == slot:
+        return bar
+    return None
+
+
+def _await_entry_close(symbol: str, bar: pd.Timestamp, now: dt.datetime | None) -> bool:
+    last_minute = (bar + pd.Timedelta(minutes=4)).to_pydatetime()
+    close = last_minute + dt.timedelta(minutes=1)
+    deadline = close + dt.timedelta(minutes=1)
+    while True:
+        current = _now_msk(now)
+        if not close <= current < deadline:
+            return False
+        if market_events.is_confirmed(symbol, last_minute, as_of=current):
+            return True
+        if now is not None:
+            return False
+        time.sleep(min(2, (deadline - current).total_seconds()))
 
 
 def _bars(broker: Any, symbol: str, day: dt.date,
@@ -167,7 +207,20 @@ def collect(store: RobotStore, settings: LiveSettings, day: dt.date,
         except Exception as exc:  # noqa: BLE001 — без символа робот пропускается
             notes.append(f"{iid}: нет символа ({type(exc).__name__})")
             continue
+        expected = _entry_bar(cfg, day, slot)
+        if expected is not None and not _await_entry_close(symbol, expected, now):
+            notes.append(f"{iid}: закрытие M5 {expected:%H:%M} по {symbol} "
+                         "не подтверждено в минуту слота")
+            continue
         m5 = _bars(broker, symbol, day, now=now)
+        if expected is not None:
+            if m5 is None or expected not in m5.index:
+                notes.append(f"{iid}: Финам не вернул M5 {expected:%H:%M} по {symbol}")
+                continue
+            if _now_msk(now) >= expected + pd.Timedelta(minutes=6):
+                notes.append(f"{iid}: истекла минута входа по M5 {expected:%H:%M}")
+                continue
+            m5 = m5.loc[:expected]
         if m5 is None:
             notes.append(f"{iid}: нет баров по {symbol}")
             continue

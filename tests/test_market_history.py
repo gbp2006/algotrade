@@ -77,6 +77,12 @@ class MarketHistoryTests(unittest.TestCase):
             market_history.collect(self, self.row(), self.now, recent=False)
         events = market_events.read_since(self.symbol, 0)
         self.assertEqual([(event.minute, event.close) for event in events], [(first, 2)])
+        observed_at = events[0].observed_at
+        self.assertTrue(market_events.is_confirmed(self.symbol, first, as_of=observed_at))
+        self.assertFalse(market_events.is_confirmed(
+            self.symbol, first, as_of=observed_at - dt.timedelta(seconds=1)))
+        self.assertFalse(market_events.is_confirmed(self.symbol, late, as_of=observed_at))
+        self.assertFalse(market_events.is_confirmed("USDRUBF@RTSX", first, as_of=observed_at))
         cursor = market_events.latest_id(self.symbol)
         self.assertEqual(cursor, events[0].id)
 
