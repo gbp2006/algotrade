@@ -16,6 +16,7 @@
     "@tanstack/react-query": "^5.62.7",
     "@tanstack/react-table": "^8.20.5",
     "dexie": "^4.0.10",
+    "klinecharts": "9.8.12",
     "lightweight-charts": "^4.2.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

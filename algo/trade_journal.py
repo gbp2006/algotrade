@@ -564,6 +564,25 @@ def executions_view(limit: int = 50, *, account: str | None = None,
     return out
 
 
+def chart_executions(start: str, end: str, *, symbol: str | None = None,
+                     config: str | None = None, account: str | None = None,
+                     path: Path | None = None) -> list[dict]:
+    """Подтверждённые исполнения за календарный диапазон МСК."""
+    # Локальные записи журнала уже в МСК, timestamps брокера содержат часовой пояс.
+    day = """CASE WHEN upper(substr(ts, -1)) = 'Z' OR
+                    instr(substr(ts, 12), '+') > 0 OR instr(substr(ts, 12), '-') > 0
+                 THEN date(ts, '+3 hours') ELSE substr(ts, 1, 10) END"""
+    filters = ["trade_id != ''", f"({day}) BETWEEN ? AND ?"]
+    args = [start, end]
+    for column, value in (("symbol", symbol), ("config", config), ("account", account)):
+        if value:
+            filters.append(f"{column} = ?")
+            args.append(value)
+    with connect(path) as c:
+        sql = "SELECT * FROM trades WHERE " + " AND ".join(filters)
+        return [dict(row) for row in c.execute(sql + " ORDER BY ts DESC, id DESC", args)]
+
+
 def backup(destination: Path | None = None, path: Path | None = None) -> Path:
     """Консистентная копия БД (sqlite backup API), не копия файла на ходу."""
     src = Path(path or TRADES_DB)

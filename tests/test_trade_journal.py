@@ -261,6 +261,24 @@ class TestTradeJournal(unittest.TestCase):
             self.assertEqual(rows[0]["pnl"], -97.14)  # -(12.337-12.289)*2*1000 - 1.14
             self.assertEqual(rows[1]["pnl"], -1.14)   # открытие шорта: только комиссия
 
+    def test_chart_executions_filters_confirmed_trades_by_moscow_day(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "trades.db"
+            with tj.connect(db) as c:
+                c.executemany(
+                    "INSERT INTO trades (trade_id, ts, symbol, config, side, qty, price) "
+                    "VALUES (?, ?, ?, ?, 'buy', 1, 100)",
+                    [("utc", "2026-11-30T21:05:00Z", "A", "r1"),
+                     ("local", "2026-12-01 09:00:00", "A", "r2"),
+                     ("before", "2026-12-01T01:00:00+05:00", "A", "r1"),
+                     ("other", "2026-12-01T12:00:00+03:00", "B", "r1"),
+                     ("", "2026-12-01 09:01:00", "A", "r1")])
+            days = ("2026-12-01", "2026-12-01")
+            by_symbol = tj.chart_executions(*days, symbol="A", path=db)
+            by_robot = tj.chart_executions(*days, config="r1", path=db)
+            self.assertEqual({r["trade_id"] for r in by_symbol}, {"utc", "local"})
+            self.assertEqual({r["trade_id"] for r in by_robot}, {"utc", "other"})
+
     def test_backup_is_readable(self):
         with tempfile.TemporaryDirectory() as tmp:
             db = Path(tmp) / "trades.db"

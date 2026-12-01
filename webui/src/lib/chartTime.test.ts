@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { UTCTimestamp } from 'lightweight-charts';
 import { executionBarTime } from './chartTime';
 
-const axis = (date: string) => (Date.parse(date) / 1000) as UTCTimestamp;
+const axis = (date: string) => (Date.parse(date));
 const open = axis('2026-11-30T13:55:00Z');
 
 describe('маркер исполнения на графике', () => {

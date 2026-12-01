@@ -1,9 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import {
-  createChart, type IChartApi, type ISeriesApi, type SeriesMarker,
-  type UTCTimestamp,
-} from 'lightweight-charts';
+import { lazy, Suspense, useEffect, useMemo, useState } from 'react';
+import type { ChartMarker } from '../components/TradingCandles';
 import { api, keys } from '../lib/api';
 import { visibleRobots } from '../lib/robotVisibility';
 import { money } from '../lib/format';
@@ -13,79 +10,20 @@ import { useUi } from '../store/ui';
 import { Badge, Card, ErrorBox, Kpi, Loading, TabPanel, Tabs } from '../components/ui';
 import { MarketInstruments, marketInstrumentsKey } from './MarketInstruments';
 
-type Bar = [string, number, number, number, number];
+const TradingCandles = lazy(() => import('../components/TradingCandles')
+  .then((module) => ({ default: module.TradingCandles })));
+
 const periods = ['M1', 'M5', 'M15', 'M30', 'H1', 'D'];
 const chartDays: Record<string, number[]> = {
   M1: [2, 7], M5: [2, 7, 30], M15: [2, 7, 30, 90], M30: [2, 7, 30, 90],
   H1: [2, 7, 30, 90, 366], D: [2, 7, 30, 90, 366],
 };
 
-function barTime(label: string): UTCTimestamp {
-  const [date, hhmm] = label.split(' ');
-  const [day, month, year] = (date ?? '01.01.2026').split('.').map(Number);
+function barTime(label: string): number {
+  const [date = '', hhmm] = label.split(' ');
+  const [day, month, year] = date.split('.').map(Number);
   const [hour, minute] = (hhmm ?? '00:00').split(':').map(Number);
-  return Math.floor(Date.UTC(year ?? 2026, (month ?? 1) - 1, day ?? 1,
-    hour ?? 0, minute ?? 0) / 1000) as UTCTimestamp;
-}
-
-function Candles({ bars, markers, onSelect }: {
-  bars: Bar[]; markers: SeriesMarker<UTCTimestamp>[]; onSelect: (time: UTCTimestamp | null) => void;
-}) {
-  const host = useRef<HTMLDivElement | null>(null);
-  const chartRef = useRef<IChartApi | null>(null);
-  const seriesRef = useRef<ISeriesApi<'Candlestick'> | null>(null);
-  const fitted = useRef(false);
-  useEffect(() => {
-    const node = host.current;
-    if (!node) return;
-    const chart = createChart(node, {
-      height: 460,
-      layout: { background: { color: 'transparent' }, textColor: '#8793a9' },
-      grid: { vertLines: { visible: false }, horzLines: { color: '#26314955' } },
-      timeScale: { borderVisible: false, timeVisible: true },
-    });
-    chartRef.current = chart;
-    seriesRef.current = chart.addCandlestickSeries({
-      upColor: '#35d399', downColor: '#ff6373',
-      borderUpColor: '#35d399', borderDownColor: '#ff6373',
-      wickUpColor: '#35d399', wickDownColor: '#ff6373',
-    });
-    chart.subscribeClick(({ time }) => onSelect(typeof time === 'number' ? time : null));
-    const observer = new ResizeObserver(() => chart.resize(node.clientWidth, 460));
-    observer.observe(node);
-    return () => {
-      observer.disconnect();
-      chart.remove();
-      chartRef.current = null;
-      seriesRef.current = null;
-      fitted.current = false;
-    };
-  }, [onSelect]);
-
-  useEffect(() => {
-    seriesRef.current?.setData(bars.map(([label, open, high, low, close]) => ({
-      time: barTime(label), open, high, low, close,
-    })));
-    if (!fitted.current && chartRef.current) {
-      chartRef.current.timeScale().fitContent();
-      fitted.current = true;
-    }
-  }, [bars, onSelect]);
-  useEffect(() => {
-    seriesRef.current?.setMarkers(markers);
-  }, [markers, onSelect]);
-
-  return <div role="group" aria-label="График свечей">
-    <div className="mb-2 flex flex-wrap gap-2">
-      <button className="btn" onClick={() => chartRef.current?.timeScale().fitContent()}>
-        Весь период
-      </button>
-      <button className="btn" onClick={() => chartRef.current?.timeScale().scrollToRealTime()}>
-        К последней свече
-      </button>
-    </div>
-    <div ref={host} className="w-full overflow-hidden rounded-lg border border-line" />
-  </div>;
+  return Date.UTC(year ?? NaN, (month ?? NaN) - 1, day ?? NaN, hour, minute);
 }
 
 const tabs = [
@@ -106,7 +44,7 @@ export function Charts() {
   const [symbol, setSymbol] = useState('');
   const [endDate, setEndDate] = useState('');
   const [days, setDays] = useState(2);
-  const [selectedBar, setSelectedBar] = useState<UTCTimestamp | null>(null);
+  const [selectedBar, setSelectedBar] = useState<number | null>(null);
   const allowedDays = chartDays[tf] ?? [2];
   const windowDays = Math.min(days, Math.max(...allowedDays));
   const instruments = useQuery({
@@ -118,15 +56,17 @@ export function Charts() {
     if (!visible.some((r) => r.id === selected)) setSelected(visible[0]?.id ?? '');
   }, [robots.data, mode, selected]);
   const robot = visible.find((r) => r.id === selected) ?? visible[0];
-  const candleKey = symbol
-    ? ['candles', 'market', symbol, tf, windowDays, endDate]
-    : ['candles', 'robot', robot?.id ?? '', tf];
+  const marketSymbol = symbol || instruments.data?.find((item) => item.symbol === robot?.instrument)?.symbol;
+  const candleKey = marketSymbol
+    ? ['candles', 'market', marketSymbol, tf, windowDays, endDate]
+    : ['candles', 'robot', robot?.id ?? '', tf, windowDays, endDate];
   const chartKey = JSON.stringify(candleKey);
-  useEffect(() => setSelectedBar(null), [chartKey]);
+  useEffect(() => setSelectedBar(null), [chartKey, symbol, robot?.id]);
   const candles = useQuery({
     queryKey: candleKey,
-    queryFn: () => symbol ? api.marketCandles(symbol, tf, windowDays, endDate)
-      : api.candles(tf, 2, robot?.id ?? ''),
+    queryFn: () => marketSymbol ? api.marketCandles(marketSymbol, tf, windowDays, endDate)
+      .then((bars) => ({ candles: bars, symbol: marketSymbol }))
+      : api.candles(tf, windowDays, robot?.id ?? '', endDate),
     enabled: Boolean(symbol || robot),
     refetchInterval: 30_000,
   });
@@ -145,76 +85,59 @@ export function Charts() {
     enabled: layers.orders || tab === 'orders', refetchInterval: 30_000,
   });
   const orderRows = Array.isArray(liveOrders.data) ? liveOrders.data : [];
+  const candleData = useMemo(() => (candles.data?.candles ?? []).map(([label, open, high, low, close]) => ({
+    timestamp: barTime(label), open, high, low, close,
+  })).filter((bar) => Number.isFinite(bar.timestamp)), [candles.data]);
+  const firstDay = candleData[0] && new Date(candleData[0].timestamp).toISOString().slice(0, 10);
+  const lastBar = candleData.at(-1);
+  const lastDay = lastBar && new Date(lastBar.timestamp).toISOString().slice(0, 10);
+  const fillSymbol = candles.data?.symbol ?? symbol;
+  const fillConfig = symbol ? '' : (robot?.id ?? '');
   const fills = useQuery({
-    queryKey: ['chart-fills'], queryFn: () => api.tradeExecutions(500),
-    enabled: Boolean(symbol && layers.trades), refetchInterval: 30_000,
+    queryKey: ['chart-fills', fillSymbol, fillConfig, firstDay, lastDay],
+    queryFn: () => api.chartExecutions(fillSymbol, fillConfig, firstDay ?? '', lastDay ?? ''),
+    enabled: Boolean((symbol || fillConfig) && firstDay && lastDay && layers.trades),
+    refetchInterval: 30_000,
   });
   const runtime = useQuery({ queryKey: keys.runtime, queryFn: api.runtime, refetchInterval: 30_000 });
   const trading = useQuery({
     queryKey: ['trading-status'], queryFn: api.tradingStatus, refetchInterval: 30_000,
   });
-  const last = candles.data?.at(-1);
+  const last = candles.data?.candles.at(-1);
   const displayedFills = useMemo(() => {
-    if (!symbol || !candles.data || !layers.trades) return [];
-    const labels = new Map(candles.data.map(([label]) => [barTime(label), label]));
-    const available = new Set(labels.keys());
+    if (!candles.data || !layers.trades) return [];
+    const available = new Set(candleData.map((bar) => bar.timestamp));
     return (fills.data ?? []).flatMap((fill) => {
-      if (fill.symbol !== symbol || !fill.trade_id) return [];
       const time = executionBarTime(fill.ts, tf, available);
-      return time === null ? [] : [{ fill, time, label: labels.get(time) }];
+      return time === null ? [] : [{ fill, time }];
     });
-  }, [symbol, tf, candles.data, layers.trades, fills.data]);
+  }, [tf, candles.data, candleData, layers.trades, fills.data]);
 
-  const markers = useMemo<SeriesMarker<UTCTimestamp>[]>(() => {
-    if (!candles.data) return [];
-    const result: SeriesMarker<UTCTimestamp>[] = [];
-    const available = new Set(candles.data.map(([label]) => barTime(label)));
-    // Метки свечей — "ДД.ММ ЧЧ:ММ", а заявки/потоки приходят ISO "ГГГГ-ММ-ДД".
-    const firstBarTime = (raw: string): UTCTimestamp | null => {
-      const parts = String(raw).slice(0, 10).split('-');
-      if (parts.length !== 3) return null;
-      const prefix = `${parts[2]}.${parts[1]}`;
-      if (symbol) {
-        // Журнал заявок хранит МСК; новые свечи содержат полную дату.
-        const exact = `${prefix}.${parts[0]}`;
-        const dayBars = candles.data?.filter(([label]) => label.startsWith(exact)) ?? [];
-        const minute = raw.slice(11, 16) || '00:00';
-        const hit = dayBars.filter(([label]) => label.slice(11, 16) <= minute).at(-1);
-        return hit ? barTime(hit[0]) : null;
+  const markers = useMemo<ChartMarker[]>(() => {
+    const result: ChartMarker[] = [];
+    const available = new Set(candleData.map((bar) => bar.timestamp));
+    const groups = new Map<string, { marker: ChartMarker; count: number }>();
+    for (const { fill, time } of displayedFills) {
+      const buy = fill.side === 'buy';
+      const price = fill.real_price || undefined;
+      const key = `${time}:${fill.side}:${price}`;
+      const group = groups.get(key);
+      if (group) {
+        group.count++;
+      } else {
+        groups.set(key, { count: 1, marker: {
+          time, price, position: buy ? 'belowBar' : 'aboveBar',
+          shape: buy ? 'arrowUp' : 'arrowDown', color: buy ? '#35d399' : '#ff6373',
+        } });
       }
-      const bar = candles.data?.find((item) => item[0].startsWith(prefix));
-      return bar ? barTime(bar[0]) : null;
-    };
-    if (symbol) {
-      const sidesByBar = new Map<UTCTimestamp, Set<string>>();
-      for (const { fill, time } of displayedFills) {
-        const sides = sidesByBar.get(time) ?? new Set<string>();
-        sides.add(fill.side);
-        sidesByBar.set(time, sides);
-      }
-      for (const [time, sides] of sidesByBar) {
-        for (const side of sides) {
-          const buy = side === 'buy';
-          result.push({ time, position: buy ? 'belowBar' : 'aboveBar',
-            shape: buy ? 'arrowUp' : 'arrowDown', color: buy ? '#35d399' : '#ff6373' });
-        }
-      }
-    } else if (layers.trades) {
-      for (const row of journalRows) {
-        const time = firstBarTime(String(row.ts ?? ''));
-        if (time === null) continue;
-        result.push({
-          time, position: 'belowBar', shape: 'circle',
-          color: String(row.side ?? '') === 'buy' ? '#35d399' : '#ff6373',
-          text: `${String(row.side ?? '')} ${String(row.qty ?? '')}`,
-        });
-      }
+    }
+    for (const { marker, count } of groups.values()) {
+      result.push({ ...marker, text: count > 1 ? String(count) : undefined });
     }
     if (layers.orders) {
       for (const order of orderRows) {
-        if (symbol && String(order.symbol ?? '') !== symbol) continue;
-        const time = symbol ? executionBarTime(String(order.ts ?? ''), tf, available)
-          : firstBarTime(String(order.ts ?? ''));
+        if (symbol ? String(order.symbol ?? '') !== symbol : String(order.config ?? '') !== fillConfig) continue;
+        const time = executionBarTime(String(order.ts ?? ''), tf, available);
         if (time !== null) result.push({
           time, position: 'belowBar', shape: 'circle',
           color: '#8b7cf6', text: String(order.status ?? 'заявка'),
@@ -222,16 +145,21 @@ export function Charts() {
       }
     }
     if (layers.flows) {
+      const firstByDay = new Map<string, number>();
+      for (const { timestamp } of candleData) {
+        const day = new Date(timestamp).toISOString().slice(0, 10);
+        if (!firstByDay.has(day)) firstByDay.set(day, timestamp);
+      }
       for (const flow of flows.data?.items ?? []) {
-        const time = firstBarTime(String(flow.created_at ?? ''));
-        if (time !== null) result.push({
+        const time = firstByDay.get(String(flow.created_at ?? '').slice(0, 10));
+        if (time !== undefined) result.push({
           time, position: 'aboveBar', shape: 'circle',
           color: '#43b7e0', text: String(flow.type ?? 'поток'),
         });
       }
     }
-    return result.sort((left, right) => left.time - right.time);
-  }, [candles.data, journal.data, displayedFills, robot?.id, flows.data, orderRows, layers, symbol, tf]);
+    return result;
+  }, [candleData, displayedFills, flows.data, orderRows, layers, symbol, fillConfig, tf]);
   const detailFills = selectedBar === null
     ? displayedFills.slice(0, 10) : displayedFills.filter(({ time }) => time === selectedBar);
 
@@ -295,24 +223,22 @@ export function Charts() {
                   </label>}
                   <label className="grid gap-1 text-xs text-muted">
                     Таймфрейм
-                    <select className="input w-full" value={tf} onChange={(event) => setTf(event.target.value)}>
+                    <select aria-label="Таймфрейм" className="input w-full" value={tf} onChange={(event) => setTf(event.target.value)}>
                       {periods.map((period) => <option key={period} value={period}>{period}</option>)}
                     </select>
                   </label>
-                  {symbol && <>
-                    <label className="grid gap-1 text-xs text-muted">
-                      Глубина
-                      <select className="input w-full" aria-label="Период графика" value={windowDays}
-                        onChange={(event) => setDays(Number(event.target.value))}>
-                        {allowedDays.map((value) => <option key={value} value={value}>{value} дней</option>)}
-                      </select>
-                    </label>
-                    <label className="grid gap-1 text-xs text-muted">
-                      Дата окончания
-                      <input type="date" aria-label="Дата конца графика" className="input w-full"
-                        value={endDate} onChange={(event) => setEndDate(event.target.value)} />
-                    </label>
-                  </>}
+                  <label className="grid gap-1 text-xs text-muted">
+                    Глубина
+                    <select className="input w-full" aria-label="Период графика" value={windowDays}
+                      onChange={(event) => setDays(Number(event.target.value))}>
+                      {allowedDays.map((value) => <option key={value} value={value}>{value} дней</option>)}
+                    </select>
+                  </label>
+                  <label className="grid gap-1 text-xs text-muted">
+                    Дата окончания
+                    <input type="date" aria-label="Дата конца графика" className="input w-full"
+                      value={endDate} onChange={(event) => setEndDate(event.target.value)} />
+                  </label>
                 </div>
                 <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2">
                   <fieldset className="flex flex-wrap gap-x-4 gap-y-2 text-xs text-muted">
@@ -339,10 +265,12 @@ export function Charts() {
               {instruments.error && <ErrorBox error={instruments.error} />}
               {candles.isLoading && <Loading />}
               {candles.error && <ErrorBox error={candles.error} />}
-              {symbol && layers.trades && fills.error && <ErrorBox error={fills.error} />}
-              {candles.data?.length ? (
-                <Candles key={chartKey}
-                  bars={candles.data} markers={markers} onSelect={setSelectedBar} />
+              {layers.trades && fills.error && <ErrorBox error={fills.error} />}
+              {candleData.length ? (
+                <Suspense fallback={<Loading />}>
+                  <TradingCandles key={fillSymbol || robot?.id}
+                    data={candleData} markers={markers} onSelect={setSelectedBar} />
+                </Suspense>
               ) : !candles.isLoading && !candles.error &&
                 <div className="empty">Нет свечей за выбранный период</div>}
             </TabPanel>
@@ -391,14 +319,14 @@ export function Charts() {
             </TabPanel>
           </Tabs>
         </div>
-        {symbol && tab === 'candles' ? <Card title="Исполнения на графике"
+        {tab === 'candles' ? <Card title="Исполнения на графике"
           action={selectedBar !== null && <button className="btn" onClick={() => setSelectedBar(null)}>Последние</button>}>
           <p className="mb-3 text-xs text-muted">Нажмите на свечу, чтобы увидеть её сделки.</p>
           <div className="grid max-h-96 gap-2 overflow-auto">
             {!layers.trades && <div className="empty">Слой сделок выключен</div>}
             {layers.trades && !fills.isLoading && !fills.error && !detailFills.length &&
               <div className="empty">{selectedBar === null ? 'На графике нет исполнений' : 'На этой свече нет исполнений'}</div>}
-            {detailFills.map(({ fill, label }) => (
+            {detailFills.map(({ fill }) => (
               <div key={fill.id} className="rounded-lg border border-line p-2 text-xs">
                 <div className="flex flex-wrap justify-between gap-2">
                   <b className={fill.side === 'buy' ? 'text-profit' : 'text-loss'}>
@@ -406,7 +334,7 @@ export function Charts() {
                   </b>
                   <span className="num">{fill.qty} шт. · {fill.real_price > 0 ? fill.real_price : 'цена —'}</span>
                 </div>
-                <div className="mt-1 break-words text-muted">{label} МСК · {fill.config || fill.account}</div>
+                <div className="mt-1 break-words text-muted">{fill.ts} · {fill.config} · {fill.account}</div>
               </div>
             ))}
           </div>

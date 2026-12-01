@@ -21,6 +21,7 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (!id.includes('node_modules')) return;
+          if (id.includes('/klinecharts/')) return 'trading-chart';
           if (id.includes('lightweight-charts')) return 'charts';
           if (id.includes('@tanstack')) return 'query';
           // React, Radix и прочее оставляем вместе: попытка выделить

@@ -132,10 +132,17 @@ export const api = {
   journal: (limit = 100) => get<Record<string, unknown>[]>(`/api/journal?limit=${limit}`),
   tradeExecutions: (limit = 50) => get<TradeExecution[]>(
     `/api/trades/executions?limit=${limit}`),
-  candles: (tf: string, days: number, config = '') =>
-    get<{ candles: [string, number, number, number, number][]; error?: string }>(
-      `/api/candles?tf=${tf}&days=${days}${config ? `&config=${encodeURIComponent(config)}` : ''}`
-    ).then((data) => data.candles ?? []),
+  chartExecutions: (symbol: string, config: string, start: string, end: string) =>
+    get<Omit<TradeExecution, 'pnl'>[]>(`/api/trades/executions?${new URLSearchParams({ symbol, config, start, end })}`),
+  candles: (tf: string, days: number, config: string, endDate: string) => {
+    const params = new URLSearchParams({ tf, days: String(days), config, full_date: 'true' });
+    if (endDate) params.set('end_date', endDate);
+    return get<{ candles: [string, number, number, number, number][]; symbol?: string; error?: string }>(
+      `/api/candles?${params}`).then((data) => {
+      if (data.error) throw new Error(data.error);
+      return data;
+    });
+  },
   trades: (config = '') => get<{
     config: string;
     trades: { dir: string; in: string; in_px: number; out: string; out_px: number; pnl: number }[];

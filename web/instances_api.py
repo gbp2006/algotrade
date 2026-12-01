@@ -682,8 +682,15 @@ def journal(limit: int = 100, account: str | None = None):
 
 
 @router.get("/trades/executions")
-def trade_executions(limit: int = 50, account: str | None = None):
+def trade_executions(limit: int = 50, account: str | None = None,
+                     symbol: str | None = None, config: str | None = None,
+                     start: date | None = None, end: date | None = None):
     """Фактические исполнения брокера с ценой, комиссией и P&L по журналу."""
+    if start or end or symbol or config:
+        if not start or not end or not (symbol or config) or not 0 <= (end - start).days <= 366:
+            raise HTTPException(400, "Укажите инструмент или робота и диапазон до 366 дней")
+        return tj.chart_executions(start.isoformat(), end.isoformat(), symbol=symbol,
+                                   config=config, account=account)
     return tj.executions_view(limit=min(max(limit, 1), 500), account=account)
 
 

@@ -16,7 +16,7 @@ import subprocess
 import threading
 import time
 import urllib.request
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, time as day_time, timedelta, timezone
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -414,29 +414,36 @@ TF_MAP = {
 }
 
 
-def candles(tf: str = "M5", days: int = 2, config_id: str | None = None) -> list[list]:
+def candles(tf: str = "M5", days: int = 2, config_id: str | None = None,
+            full_date: bool = False, end_date: date | None = None) -> tuple[str, list[list]]:
     """Свечи [метка, open, high, low, close] по таймфрейму."""
     cfg = _by_id().get(config_id) if config_id else _default_cfg()
     inst = instrument_of(cfg or _default_cfg())
 
     def fetch():
         now = datetime.now(timezone.utc)
-        sym = inst_symbol(inst)
+        if full_date and end_date:
+            now = min(now, datetime.combine(end_date, day_time.max, MSK))
+        sym = inst_symbol(inst, now.astimezone(MSK).date()) if full_date else inst_symbol(inst)
         db_tf = {"M1": "M1", "M5": "M5", "M15": "M15", "M30": "M30",
                  "H1": "H1", "D": "D1"}.get(tf, "M5")
         # Сначала сохранённая история из market.db (её пишет боевой раннер),
         # брокер — только fallback, если в баре ещё ничего нет.
-        df = market_store.read(sym, db_tf, now - timedelta(days=days), now)
+        store_end = now.astimezone(MSK).replace(tzinfo=None) if full_date else now
+        df = market_store.read(sym, db_tf, store_end - timedelta(days=days), store_end)
         if df.empty:
             b = FinamBroker()
-            start = (now - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
-            end = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+            utc_end = now.astimezone(timezone.utc)
+            start = (utc_end - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+            end = utc_end.strftime("%Y-%m-%dT%H:%M:%SZ")
             df = b.bars(sym, TF_MAP.get(tf, "TIME_FRAME_M5"), start, end)
         fmt = "%d.%m %H:%M" if tf != "D" else "%d.%m"
-        return [[d.strftime(fmt), float(o), float(h), float(l), float(c)]
+        if full_date:
+            fmt = "%d.%m.%Y %H:%M" if tf != "D" else "%d.%m.%Y"
+        return sym, [[d.strftime(fmt), float(o), float(h), float(l), float(c)]
                 for d, o, h, l, c in zip(df.index, df["open"], df["high"],
                                          df["low"], df["close"])]
-    return _cached(f"candles:{inst.code}:{tf}:{days}", 20, fetch)
+    return _cached(f"candles:{inst.code}:{tf}:{days}:{full_date}:{end_date}", 20, fetch)
 
 
 def timer_state(name: str) -> str:
@@ -754,10 +761,15 @@ def api_health():
 
 
 @app.get("/api/candles")
-def api_candles(tf: str = "M5", days: int = 2, config: str | None = None):
+def api_candles(tf: str = "M5", days: int = 2, config: str | None = None,
+                full_date: bool = False, end_date: date | None = None):
     try:
-        return JSONResponse({"tf": tf, "config": config,
-                             "candles": candles(tf, days, config)})
+        symbol, bars = candles(tf, min(max(days, 1), 366) if full_date else days,
+                               config, full_date, end_date)
+        result = {"tf": tf, "config": config, "candles": bars}
+        if full_date:
+            result["symbol"] = symbol
+        return JSONResponse(result)
     except Exception as e:  # noqa: BLE001
         return JSONResponse({"tf": tf, "candles": [], "error": str(e)[:160]})
 
