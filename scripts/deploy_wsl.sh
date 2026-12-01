@@ -17,8 +17,6 @@ cd "$ROOT"
 
 REMOTE="${ALGO_WSL:-wsl-algo}"
 REMOTE_DIR="${ALGO_WSL_DIR:-~/algotrading}"
-# тильда не раскрывается в кавычках — спросим у удалённой оболочки реальный путь
-REMOTE_ABS="$(ssh "$REMOTE" "cd $REMOTE_DIR && pwd")"
 APPLY=0
 RESTART=0
 LIST=0
@@ -35,20 +33,25 @@ for arg in "$@"; do
   esac
 done
 
-FILES=(
+SOURCE_FILES=(
   run.sh requirements.txt AGENTS.md PROGRESS.md README.md
   algo/*.py algo/broker/*.py algo/strategies/*.py
   scripts/*.py scripts/README.md scripts/deploy_wsl.sh scripts/start_project.sh
   tests/*.py
   web/*.py web/static/img/*
-  webui/dist/index.html webui/dist/assets/*
   docs/*.md docs/strategies/*.md docs/sources/*.md
   infra/db/memory.py infra/db/schema.sql infra/db/schema_timescale.sql infra/systemd/*.service infra/systemd/*.timer
   infra/systemd/*.service.d/* infra/systemd/*.conf infra/logrotate/* infra/windows/*.ps1 infra/windows/.wslconfig
 )
 
+FILES=("${SOURCE_FILES[@]}" webui/dist/index.html webui/dist/assets/*)
+
 # Защита от случайного попадания секретов и состояния в выгрузку.
 for f in "${FILES[@]}"; do
+  if [ -d "$f" ]; then
+    echo "ОТКАЗ: в списке выкладки допустимы только файлы: $f" >&2
+    exit 2
+  fi
   case "$f" in
     /*|*..*|.env|.env.*|*/data/*|*/results/*|*/infra/db/*.db*|*/.venv/*|*/materials/*|*/cources/*|*/cache/*|*/.cache/*|*__pycache__*|*.pyc)
       echo "ОТКАЗ: файл вне whitelist-ограничений: $f" >&2
@@ -62,11 +65,27 @@ if [ "$LIST" = 1 ]; then
 fi
 
 if [ "$APPLY" = 1 ]; then
+  # Артефакты сборки UI создаются локально. Остальные файлы должны совпадать с HEAD.
+  if ! git --literal-pathspecs ls-files --error-unmatch -- "${SOURCE_FILES[@]}" >/dev/null; then
+    echo "ОТКАЗ: в списке выкладки есть файлы вне индекса Git" >&2
+    exit 2
+  fi
+  if ! git --literal-pathspecs diff --exit-code --name-status HEAD -- "${SOURCE_FILES[@]}"; then
+    echo "ОТКАЗ: исходники выкладки должны совпадать с HEAD. Используйте рабочее дерево нужного коммита." >&2
+    exit 2
+  fi
+  if ! ui_status="$(git status --porcelain=v1 --untracked-files=all -- webui)" || [ -n "$ui_status" ]; then
+    printf '%s\n' "$ui_status"
+    echo "ОТКАЗ: перед выкладкой соберите панель из рабочего дерева нужного коммита без правок в webui." >&2
+    exit 2
+  fi
   FLAGS=(-aiR)             # archive, itemized, relative
 else
   FLAGS=(-aniR)            # + dry-run
 fi
 
+# Раскрываем тильду на удалённой стороне после локальных проверок.
+REMOTE_ABS="$(ssh "$REMOTE" "cd $REMOTE_DIR && pwd")"
 echo "деплой ${REMOTE}:${REMOTE_DIR}, файлов ${#FILES[@]}, режим $([ "$APPLY" = 1 ] && echo APPLY || echo DRY-RUN)"
 rsync "${FLAGS[@]}" "${FILES[@]}" "$REMOTE:$REMOTE_ABS/"
 
