@@ -13,6 +13,7 @@ Donchian восстанавливает дневную историю из за�
 from __future__ import annotations
 
 import datetime as dt
+import os
 import uuid
 from typing import Any
 
@@ -22,7 +23,7 @@ from . import store as market
 from .channel_live import channel_decision
 from .configs import Config
 from .instruments import DEFAULT, INSTRUMENTS
-from .live import decision
+from .live import Decision, _first_at, _last_closed_at, decision
 from .live_config import LiveSettings
 from .market_history import closed_daily
 from .robot_library import get_spec
@@ -30,6 +31,7 @@ from .robot_store import RobotStore
 from .rollover_integration import front_symbol
 
 MSK = dt.timezone(dt.timedelta(hours=3))
+FRIDAY_EXIT_TIME = "23:40"
 
 
 def _config(iid: str, inst: dict[str, Any]) -> Config:
@@ -45,14 +47,28 @@ def _config(iid: str, inst: dict[str, Any]) -> Config:
     )
 
 
-def _bars(broker: Any, symbol: str, day: dt.date) -> Any:
-    """Свежие M5 и дневные бары; всё укладывается в market.db для графика."""
+def _now_msk(now: dt.datetime | None = None) -> dt.datetime:
+    if now is None:
+        return dt.datetime.now(MSK).replace(tzinfo=None)
+    if now.tzinfo is None:
+        return now
+    return now.astimezone(MSK).replace(tzinfo=None)
+
+
+def _bars(broker: Any, symbol: str, day: dt.date,
+          *, now: dt.datetime | None = None) -> Any:
+    """Закрытые свежие M5 и дневные бары; всё укладывается в market.db."""
     start = (dt.datetime.combine(day, dt.time.min, MSK) - dt.timedelta(days=10)
              ).strftime("%Y-%m-%dT00:00:00Z")
     end = (dt.datetime.combine(day, dt.time.min, MSK) + dt.timedelta(days=1)
            ).astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     m5 = broker.bars(symbol, "TIME_FRAME_M5", start, end)
     if m5 is None or m5.empty:
+        return None
+    # Метка Финама — начало 5-минутки; ещё формирующуюся свечу отсекаем.
+    now_msk = _now_msk(now)
+    m5 = m5[m5.index + pd.Timedelta(minutes=5) <= now_msk]
+    if m5.empty:
         return None
     market.init_db()
     market.upsert(m5, symbol, "M5", "finam_live")
@@ -65,12 +81,79 @@ def _bars(broker: Any, symbol: str, day: dt.date) -> Any:
     return m5
 
 
+def _channel_entry_ts(store: RobotStore, iid: str,
+                      position: int) -> pd.Timestamp | None:
+    """Время начала текущей открытой серии решений для канала."""
+    if position == 0 or not hasattr(store, "list_decisions"):
+        return None
+    sign = 1 if position > 0 else -1
+    entry_ts: pd.Timestamp | None = None
+    for row in store.list_decisions(iid, limit=100):
+        status = str(row.get("status") or "")
+        if status in ("rejected", "skipped"):
+            continue
+        sig = int(row.get("signal") or 0)
+        if sig == sign:
+            entry_ts = pd.Timestamp(f"{row['day']} {row['ts']}")
+        else:
+            break
+    return entry_ts
+
+
+def _time_exit_decision(cfg: Config, m5: pd.DataFrame, day: dt.date,
+                        *, slot_time: str = ""
+                        ) -> tuple[Decision | None, str | None]:
+    """Временные выходы боевого контура: утренний (`hold='morning'`) и пятничный."""
+    params = cfg.params
+    today = m5[m5.index.date == day]
+    if today.empty:
+        return None, None
+
+    if params.get("close_friday"):
+        if slot_time == FRIDAY_EXIT_TIME and day.weekday() != 4:
+            return None, "пятничное закрытие только по пятницам"
+        if day.weekday() == 4 and slot_time in ("", FRIDAY_EXIT_TIME):
+            ts = _first_at(today, FRIDAY_EXIT_TIME)
+            if ts is None and slot_time == FRIDAY_EXIT_TIME:
+                ts = _last_closed_at(today, FRIDAY_EXIT_TIME, 5)
+            if ts is not None:
+                close = float(today.loc[ts, "close"])
+                return Decision(
+                    0, close, ts, f"пятничное закрытие {FRIDAY_EXIT_TIME}",
+                    {"strategy": cfg.strategy, "reason": "пятничное закрытие",
+                     "exit": FRIDAY_EXIT_TIME, "close": close},
+                ), None
+            if slot_time == FRIDAY_EXIT_TIME:
+                return None, f"пятничное закрытие {FRIDAY_EXIT_TIME}: закрытой свечи ещё нет"
+
+    if params.get("hold") == "morning":
+        exit_time = str(params.get("exit") or "10:20")
+        entry_time = str(params.get("entry") or params.get("entry_time") or "13:30")
+        if slot_time == exit_time or (not slot_time and _first_at(today, entry_time) is None):
+            ts = _first_at(today, exit_time)
+            if ts is None and slot_time == exit_time:
+                ts = _last_closed_at(today, exit_time, 5)
+            if ts is not None:
+                close = float(today.loc[ts, "close"])
+                return Decision(
+                    0, close, ts, f"утренний выход {exit_time}",
+                    {"strategy": cfg.strategy, "reason": "утренний выход",
+                     "exit": exit_time, "close": close},
+                ), None
+            if slot_time == exit_time:
+                return None, f"утренний выход {exit_time}: закрытой свечи ещё нет"
+    return None, None
+
+
 def collect(store: RobotStore, settings: LiveSettings, day: dt.date,
-            broker: Any) -> tuple[dict, list[str], list[dict]]:
+            broker: Any, *, now: dt.datetime | None = None,
+            slot_time: str | None = None) -> tuple[dict, list[str], list[dict]]:
     """Планы по (счёт, ключ) + заметки + записанные решения роботов."""
     plans: dict[tuple[str, str], dict[str, dict]] = {}
     notes: list[str] = []
     recorded: list[dict] = []
+    slot = str(slot_time if slot_time is not None
+               else os.environ.get("ALGO_SLOT_TIME", "")).strip()[:5]
     for iid, rs in settings.robots.items():
         inst = store.get_instance(iid) or {}
         # Сервисный фонд не даёт сигналов: его заявки идут через
@@ -84,7 +167,7 @@ def collect(store: RobotStore, settings: LiveSettings, day: dt.date,
         except Exception as exc:  # noqa: BLE001 — без символа робот пропускается
             notes.append(f"{iid}: нет символа ({type(exc).__name__})")
             continue
-        m5 = _bars(broker, symbol, day)
+        m5 = _bars(broker, symbol, day, now=now)
         if m5 is None:
             notes.append(f"{iid}: нет баров по {symbol}")
             continue
@@ -92,24 +175,30 @@ def collect(store: RobotStore, settings: LiveSettings, day: dt.date,
         dec = None
         if cfg.strategy == "channel_break":
             runtime = store.get_runtime(iid) or {}
-            dec = channel_decision(cfg.params, m5,
-                                   int(runtime.get("position") or 0),
-                                   float(runtime.get("last_price") or 0.0))
-        elif cfg.strategy == "donchian":
-            history = closed_daily(symbol, day)
-            previous = m5.index[m5.index < pd.Timestamp(day)].to_series()
-            last_m5 = previous.groupby(previous.index.normalize()).max()
-            last_m1 = history["last_minute"].reindex(last_m5.index)
-            if last_m1.isna().any() or (last_m1 < last_m5).any():
-                notes.append(f"{iid}: M1 по {symbol} отстают от M5 за прошедшие дни")
+            pos = int(runtime.get("position") or 0)
+            dec = channel_decision(
+                cfg.params, m5, pos, float(runtime.get("last_price") or 0.0),
+                entry_ts=_channel_entry_ts(store, iid, pos))
+        elif cfg.strategy in ("donchian", "prostushka", "universal"):
+            dec, skip_note = _time_exit_decision(cfg, m5, day, slot_time=slot)
+            if skip_note:
+                notes.append(f"{iid}: {skip_note}")
                 continue
-            dec = decision(cfg, m5, day, daily_history=history)
-            if dec is None:
-                notes.append(f"{iid}: решения на {day} ещё нет "
-                             f"(закрытых дневных баров: {len(history)})")
-                continue
-        elif cfg.strategy in ("prostushka", "universal"):
-            dec = decision(cfg, m5, day)
+            if dec is None and cfg.strategy == "donchian":
+                history = closed_daily(symbol, day)
+                previous = m5.index[m5.index < pd.Timestamp(day)].to_series()
+                last_m5 = previous.groupby(previous.index.normalize()).max()
+                last_m1 = history["last_minute"].reindex(last_m5.index)
+                if last_m1.isna().any() or (last_m1 < last_m5).any():
+                    notes.append(f"{iid}: M1 по {symbol} отстают от M5 за прошедшие дни")
+                    continue
+                dec = decision(cfg, m5, day, daily_history=history)
+                if dec is None:
+                    notes.append(f"{iid}: решения на {day} ещё нет "
+                                 f"(закрытых дневных баров: {len(history)})")
+                    continue
+            elif dec is None:
+                dec = decision(cfg, m5, day)
         if dec is None:
             notes.append(f"{iid}: решения на {day} ещё нет")
             continue

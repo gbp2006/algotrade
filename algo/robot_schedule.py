@@ -16,6 +16,7 @@ from .robot_store import RobotStore
 
 WEEKDAYS = ("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
+FRIDAY_EXIT_TIME = "23:40"
 
 
 def job_id(instance_id: str) -> str:
@@ -49,6 +50,8 @@ def _times(instance: dict[str, Any], params: dict[str, Any]) -> list[str]:
             value = params.get("exit")
             if isinstance(value, str) and TIME_RE.match(value):
                 times.append(value)
+        if params.get("close_friday") and spec != "channel_break":
+            times.append(FRIDAY_EXIT_TIME)
     return list(dict.fromkeys(times))
 
 

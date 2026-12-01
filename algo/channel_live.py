@@ -42,7 +42,9 @@ def _first_at(df: pd.DataFrame, hhmm: str, after=None):
 
 
 def channel_decision(params: dict, m5: pd.DataFrame, position: int = 0,
-                     entry_price: float | None = None) -> ChannelDecision | None:
+                     entry_price: float | None = None,
+                     entry_ts: pd.Timestamp | str | None = None,
+                     ) -> ChannelDecision | None:
     if m5 is None or len(m5) < 200:
         return None
     end = m5.index[-1]
@@ -69,12 +71,24 @@ def channel_decision(params: dict, m5: pd.DataFrame, position: int = 0,
 
     # утренняя граница: первая свеча дня >= start (в архиве — 09:00)
     b_time, _ = _first_at(today, start)
-    if position != 0 and b_time is not None and end >= b_time and b_time == today.index[0]:
+    sw_time, _ = _first_at(today, switch)
+    should_exit = False
+    if position != 0 and b_time is not None and end >= b_time:
+        if entry_ts is not None:
+            entered_at = pd.Timestamp(entry_ts)
+            if entered_at.tzinfo is not None:
+                entered_at = entered_at.tz_convert("Europe/Moscow").tz_localize(None)
+            should_exit = b_time > entered_at
+        elif sw_time is None or b_time < sw_time:
+            # Дневной режим (start до switch): без времени входа выходим только до switch.
+            should_exit = sw_time is None or end < sw_time
+        else:
+            should_exit = True
+    if should_exit:
         return ChannelDecision(0, price, end, "выход по утренней границе канала",
                                inp(reason="утренняя граница", b_time=str(b_time)))
 
     # канал: от утренней границы до switch; направление — по закрытиям границ двух дней
-    sw_time, _ = _first_at(today, switch)
     if b_time is None or sw_time is None:
         return None
     ch = today[(today.index >= b_time) & (today.index <= sw_time)]

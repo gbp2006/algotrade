@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,6 +20,7 @@ CACHE = ROOT / ".cache" / "iss_forts.json"
 ISS = ("https://iss.moex.com/iss/engines/futures/markets/forts/"
        "securities.json?iss.meta=off")
 MIC = "RTSX"
+_QUARTERLY_RE = re.compile(r"^([A-Za-z]+?)[FGHJKMNQUVXZ]\d+$")
 
 
 @dataclass(frozen=True)
@@ -31,19 +33,37 @@ class Instrument:
     asset: str | None = None    # ASSETCODE на ISS (для резолва контракта)
     symbol: str | None = None   # фиксированный символ Финама
     file: str | None = None     # архив для сравнения с бэктестом
+    secid_prefix: str | None = None  # префикс SECID квартального контракта (Si/RI/GD)
 
 
 INSTRUMENTS: dict[str, Instrument] = {
     "CNY": Instrument("CNY", "CNY/RUB том", 1000.0, 0.001, 3,
                       symbol=f"CNYRUBF@{MIC}", file="2026-11/CNYRUBF.txt"),
     "Si": Instrument("Si", "USD/RUB фьючерс", 1.0, 1.0, 0,
-                     asset="Si", file="2026-11/Si.txt"),
+                     asset="Si", file="2026-11/Si.txt", secid_prefix="Si"),
     "RTS": Instrument("RTS", "индекс РТС", 1.644562, 10.0, 0,
-                      asset="RTS", file="2025.12/RTS.txt"),
+                      asset="RTS", file="2025.12/RTS.txt", secid_prefix="RI"),
     "GOLD": Instrument("GOLD", "золото", 82.2281, 0.1, 1,
-                       asset="GOLD", file="2025.12/GOLD.txt"),
+                       asset="GOLD", file="2025.12/GOLD.txt", secid_prefix="GD"),
 }
 DEFAULT = INSTRUMENTS["CNY"]
+
+
+def instrument_for_symbol(symbol: str) -> Instrument:
+    """Найти спецификацию по символу Финама (включая квартальные Si/GD/RI)."""
+    raw = str(symbol or "").strip()
+    for inst in INSTRUMENTS.values():
+        if inst.symbol == raw:
+            return inst
+    secid = raw.split("@", 1)[0]
+    match = _QUARTERLY_RE.match(secid)
+    prefix = match.group(1) if match else secid
+    for inst in INSTRUMENTS.values():
+        if inst.secid_prefix and prefix == inst.secid_prefix:
+            return inst
+        if inst.asset and prefix == inst.asset:
+            return inst
+    return DEFAULT
 
 
 def _fetch() -> list[dict]:

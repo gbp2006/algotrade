@@ -80,9 +80,15 @@ class TestExpiry(unittest.TestCase):
 
     def test_toggle(self):
         day, sym = date(2026, 3, 19), "RIZ6@RTSX"
-        self.assertFalse(lg.expiry_allows(day, sym, 1, False))   # вход запрещён
-        self.assertTrue(lg.expiry_allows(day, sym, -1, False))   # выход разрешён
-        self.assertTrue(lg.expiry_allows(day, sym, 1, True))     # тумблер включён
+        self.assertFalse(lg.expiry_allows(day, sym, 1, False))                     # открытие лонга запрещено
+        self.assertFalse(lg.expiry_allows(day, sym, -1, False))                    # открытие шорта запрещено
+        self.assertFalse(lg.expiry_allows(day, sym, 1, False, current_pos=1))      # наращивание лонга запрещено
+        self.assertFalse(lg.expiry_allows(day, sym, -1, False, current_pos=-1))    # наращивание шорта запрещено
+        self.assertFalse(lg.expiry_allows(day, sym, 2, False, current_pos=-1))     # переворот шорта в лонг запрещён
+        self.assertTrue(lg.expiry_allows(day, sym, -1, False, current_pos=1))      # закрытие лонга разрешено
+        self.assertTrue(lg.expiry_allows(day, sym, 1, False, current_pos=-1))      # закрытие шорта разрешено
+        self.assertTrue(lg.expiry_allows(day, sym, 1, False, current_pos=-2))      # уменьшение шорта разрешено
+        self.assertTrue(lg.expiry_allows(day, sym, 1, True))                       # тумблер включён
 
 
 class TestSettings(unittest.TestCase):
@@ -321,6 +327,17 @@ class TestLiveRuntime(unittest.TestCase):
         self.assertEqual(row["position"], 2)
         self.assertEqual(row["symbol"], "CNYRUBF@RTSX")
         self.assertEqual(row["equity"], 50_000)
+
+    def test_quarterly_tick_and_mult_not_cny_fallback(self):
+        mod = self._runner()
+        self.assertEqual((mod.tick_for("CNYRUBF@RTSX"), mod.mult_for("CNYRUBF@RTSX")),
+                         (0.001, 1000.0))
+        self.assertEqual((mod.tick_for("SiZ6@RTSX"), mod.mult_for("SiZ6@RTSX")),
+                         (1.0, 1.0))
+        self.assertEqual((mod.tick_for("GDZ6@RTSX"), mod.mult_for("GDZ6@RTSX")),
+                         (0.1, 82.2281))
+        self.assertEqual((mod.tick_for("RIZ6@RTSX"), mod.mult_for("RIZ6@RTSX")),
+                         (10.0, 1.644562))
 
 
 if __name__ == "__main__":

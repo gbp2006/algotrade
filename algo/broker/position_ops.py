@@ -25,7 +25,7 @@ from pathlib import Path
 from typing import Any
 
 from .. import trade_journal as tj
-from ..instruments import DEFAULT, INSTRUMENTS
+from ..instruments import DEFAULT, INSTRUMENTS, instrument_for_symbol
 from .execution import Limits, Order, OrderGateway, positions_from_response
 from .finam import FinamBroker
 from .live_guard import (account_equity, battle_limits, decision_client_id,
@@ -81,17 +81,8 @@ def _gateway(ctx: dict[str, Any], limits=None) -> OrderGateway:
 
 
 def _instrument_for(symbol: str):
-    """Найти спецификацию по символу Финама. Неизвестный символ — CNY-фолбэк.
-
-    Для фьючерсов с плавающим контрактом (Si/RTS/GOLD) префикс SECID совпадает
-    с кодом инструмента; обращение к ISS здесь не нужно.
-    """
-    for inst in INSTRUMENTS.values():
-        if inst.symbol == symbol:
-            return inst
-        if inst.asset and symbol.split("@")[0].startswith(inst.asset):
-            return inst
-    return DEFAULT
+    """Найти спецификацию по символу Финама (CNY или квартальные Si/GD/RI)."""
+    return instrument_for_symbol(symbol)
 
 
 def _default_limits(ctx: dict[str, Any]) -> Limits:

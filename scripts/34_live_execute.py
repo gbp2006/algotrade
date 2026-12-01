@@ -47,7 +47,7 @@ from algo import trade_journal as tj  # noqa: E402
 from algo.journal_positions import journal_positions as shared_journal_positions  # noqa: E402
 from algo.portfolio import exposure_of, size_contracts  # noqa: E402
 from algo.instance_configs import all_configs, live_settings_from_store  # noqa: E402
-from algo.instruments import DEFAULT, INSTRUMENTS  # noqa: E402
+from algo.instruments import DEFAULT, INSTRUMENTS, instrument_for_symbol  # noqa: E402
 from algo.live_config import SettingsError  # noqa: E402
 from algo.live_signal import collect as collect_signals  # noqa: E402
 from algo.robot_store import RobotStore  # noqa: E402
@@ -115,9 +115,10 @@ def plan_targets(rows: list[dict], settings, day: date) -> dict:
 
 
 def expiry_ok(day: date, sym: str, delta: int, trade_on_expiry: bool,
-              run_day: date | None = None) -> bool:
+              run_day: date | None = None, current_pos: int = 0) -> bool:
     """Экспирация проверяется по дню исполнения, не по дню бумажного решения."""
-    return expiry_allows(run_day or day, sym, delta, trade_on_expiry)
+    return expiry_allows(run_day or day, sym, delta, trade_on_expiry,
+                         current_pos=current_pos)
 
 
 def journal_positions(account: str) -> tuple[dict[str, int], int]:
@@ -192,17 +193,11 @@ def auto_pause_account(store: RobotStore, account: str, reason: str,
 
 
 def tick_for(symbol: str) -> float:
-    for inst in INSTRUMENTS.values():
-        if inst.symbol == symbol:
-            return inst.tick
-    return DEFAULT.tick
+    return instrument_for_symbol(symbol).tick
 
 
 def mult_for(symbol: str) -> float:
-    for inst in INSTRUMENTS.values():
-        if inst.symbol == symbol:
-            return inst.mult
-    return DEFAULT.mult
+    return instrument_for_symbol(symbol).mult
 
 
 def write_summary(day, args, counts, settings, plans, notes, fills,
@@ -395,7 +390,8 @@ def main(argv: list[str] | None = None) -> int:
                 # сайзинг Силаева: лот = equity × экспозиция / (цена × множитель)
                 lots = size_contracts(equity, plan["price"], mult_for(sym), exposure)
                 target = direction * lots  # бумага даёт направление, счёт — размер
-                delta = target - actual.get(sym, 0)
+                cur_pos = actual.get(sym, 0)
+                delta = target - cur_pos
                 side = "buy" if delta > 0 else "sell"
                 # ADR 28.11: ключ от остатка, а не от target — иначе после partial
                 # тот же client_id даёт duplicate и разница не уходит.
@@ -408,12 +404,13 @@ def main(argv: list[str] | None = None) -> int:
                     status, reason = "rejected", "конфликт режимов цены на счёте/символе"
                 else:
                     if delta != 0:
-                        if (target * actual.get(sym, 0) > 0
-                                and abs(actual.get(sym, 0)) < abs(target)):
+                        if (target * cur_pos > 0
+                                and abs(cur_pos) < abs(target)):
                             notes.append(
                                 f"{acc_id}/{sym}: догон после частичного исполнения — "
                                 f"остаток {abs(delta)} из {abs(target)}")
-                        if not expiry_ok(day, sym, delta, plan["expiry"], run_day):
+                        if not expiry_ok(day, sym, delta, plan["expiry"],
+                                         run_day, current_pos=cur_pos):
                             status, reason = "skipped", "день экспирации"
                         else:
                             # collect_signals кладёт строку (rs.pricing.value),

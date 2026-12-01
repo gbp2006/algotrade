@@ -74,15 +74,18 @@ def is_expiry_day(day: dt.date, symbol: str | None = None) -> bool:
 
 
 def expiry_allows(day: dt.date, symbol: str, delta: int,
-                  trade_on_expiry: bool) -> bool:
-    """False → в день экспирации не открываем/увеличиваем позицию.
+                  trade_on_expiry: bool, current_pos: int = 0) -> bool:
+    """False → в день экспирации не открываем, не наращиваем и не переворачиваем.
 
-    Закрытие и уменьшение (delta < 0) разрешены всегда — иначе позиция уйдёт
-    в экспирацию незакрытой.
+    Закрытие и уменьшение текущей позиции (лонг или шорт) разрешены всегда —
+    иначе позиция уйдёт в экспирацию незакрытой.
     """
-    if trade_on_expiry or not is_expiry_day(day, symbol):
+    if trade_on_expiry or not is_expiry_day(day, symbol) or delta == 0:
         return True
-    return delta <= 0
+    if current_pos == 0:
+        return False
+    after = current_pos + delta
+    return current_pos * after >= 0 and abs(after) <= abs(current_pos)
 
 
 def quote_age_sec(quote: Any, now: dt.datetime | None = None) -> float | None:

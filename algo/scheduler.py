@@ -338,6 +338,7 @@ def _execute(job: Job, slot: datetime, run_id: int, st: RobotStore) -> None:
     env = dict(os.environ)
     if job.owner and job.owner != "system":
         env["ALGO_JOB_OWNER"] = str(job.owner)
+        env["ALGO_SLOT_TIME"] = slot.strftime("%H:%M")
     last = ""
     for attempt, delay in enumerate(RETRIES, start=1):
         if delay:

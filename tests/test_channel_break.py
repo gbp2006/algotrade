@@ -10,6 +10,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from algo.channel_live import channel_decision  # noqa: E402
 from algo.strategies import channel_break  # noqa: E402
 
 
@@ -98,6 +99,54 @@ class TestChannelBreak(unittest.TestCase):
         self.assertTrue((channel_break.targets(no_night) == 0).all())
         self.assertTrue((channel_break.targets(
             no_night, boundary_mode="first_bar") != 0).any())  # молчаливая подстановка
+
+
+class TestChannelLive(unittest.TestCase):
+    def _day_m5(self) -> pd.DataFrame:
+        rows = []
+        days = pd.bdate_range("2026-11-25", periods=4)
+        for i, d in enumerate(days):
+            base = 100.0 + i * 2.0
+            for t in pd.date_range(d + pd.Timedelta(hours=9), d + pd.Timedelta(hours=16), freq="5min"):
+                c = base + (5.0 if t.hour >= 14 else 0.0)
+                rows.append((t, base, c + 0.5, c - 0.5, c, 10.0))
+        return pd.DataFrame(rows, columns=["dt", "open", "high", "low", "close", "vol"]).set_index("dt")
+
+    def test_does_not_exit_same_day_after_entry(self):
+        df = self._day_m5()
+        params = {"start": "01:00", "switch": "13:00", "direction": "long", "sl": 5.0}
+        day = df.index[-1].normalize()
+        # Вход произошёл сегодня в 14:05; в 15:00 позиция должна удерживаться.
+        cut = df.loc[: day + pd.Timedelta(hours=15)]
+        dec_with_ts = channel_decision(
+            params, cut, position=1, entry_price=111.0,
+            entry_ts=day + pd.Timedelta(hours=14, minutes=5),
+        )
+        self.assertIsNotNone(dec_with_ts)
+        self.assertEqual(dec_with_ts.target, 1)
+        dec_no_ts = channel_decision(params, cut, position=1, entry_price=111.0)
+        self.assertIsNotNone(dec_no_ts)
+        self.assertEqual(dec_no_ts.target, 1)
+
+    def test_exits_next_morning_and_if_entry_was_yesterday(self):
+        df = self._day_m5()
+        params = {"start": "01:00", "switch": "13:00", "direction": "long", "sl": 5.0}
+        prev_day = df.index[-1].normalize() - pd.Timedelta(days=1)
+        day = df.index[-1].normalize()
+        morning = df.loc[: day + pd.Timedelta(hours=9, minutes=5)]
+        dec = channel_decision(
+            params, morning, position=1, entry_price=105.0,
+            entry_ts=prev_day + pd.Timedelta(hours=14),
+        )
+        self.assertIsNotNone(dec)
+        self.assertEqual(dec.target, 0)
+        # Даже если утренний слот пропущен до 13:10, вчерашняя позиция закрывается.
+        late = df.loc[: day + pd.Timedelta(hours=13, minutes=10)]
+        dec_late = channel_decision(
+            params, late, position=1, entry_price=105.0,
+            entry_ts=prev_day + pd.Timedelta(hours=14),
+        )
+        self.assertEqual(dec_late.target, 0)
 
 
 if __name__ == "__main__":

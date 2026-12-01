@@ -65,6 +65,12 @@ class TestDefaults(unittest.TestCase):
         self.assertEqual(default["weekdays"], [0, 1, 2, 3, 4])
         self.assertIn("36_mm_rebalance.py", default["command"])
 
+    def test_close_friday_adds_evening_slot(self):
+        inst = {**PAPER, "mode": "live",
+                "params": {"entry": "13:50", "ma_window": 200, "close_friday": True}}
+        default = rs.default_schedule(inst)
+        self.assertEqual(default["times"], ["13:50", "23:40"])
+
 
 class TestFundSlotRegime(unittest.TestCase):
     def test_morning_sells_evening_buys(self):

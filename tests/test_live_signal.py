@@ -6,7 +6,8 @@ import json
 import sys
 import tempfile
 import unittest
-from datetime import date
+from dataclasses import replace
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -186,6 +187,144 @@ class TestLiveSignal(unittest.TestCase):
             self.assertEqual(len(broker.calls), 2)
             self.assertEqual([r["instance_id"] for r in recorded], ["live-1"])
             self.assertEqual(len(plans), 1)
+
+    def test_forming_m5_bar_is_filtered_until_close(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = RobotStore(Path(tmp) / "robots.db")
+            store.init_db()
+            store.create_account({"id": "acc-1", "mode": "LIVE"})
+            store.create_instance({
+                "id": "u-1", "spec_id": "universal", "mode": "live",
+                "status": "active", "account": "acc-1", "pricing": "marketable",
+                "instrument": "CNY", "exposure": 1.0,
+                "params": {"ref": "10:05", "entry": "13:30", "long_off": 0.004,
+                           "short_off": 0.002, "hold": "daily", "exit": "10:20",
+                           "short_friday": False},
+            })
+            settings = live_settings_from_store(store)
+            idx = pd.date_range("2026-11-27 10:00", "2026-11-27 13:35", freq="5min")
+            bars = pd.DataFrame(
+                {"open": 12.0, "high": 12.2, "low": 12.0, "close": 12.0, "vol": 1.0},
+                index=idx,
+            )
+            bars.loc["2026-11-27 13:30":, "close"] = 12.2
+            broker = FakeBroker(bars)
+            msk = timezone(timedelta(hours=3))
+            with mock.patch.object(sig.market, "init_db"), \
+                 mock.patch.object(sig.market, "upsert") as upsert:
+                # В 13:30:10 свеча 13:30 ещё формируется -> пропускаем.
+                plans_early, notes_early, _ = sig.collect(
+                    store, settings, date(2026, 11, 27), broker,
+                    now=datetime(2026, 11, 27, 13, 30, 10, tzinfo=msk),
+                )
+                self.assertEqual(plans_early, {})
+                self.assertIn("решения на 2026-11-27 ещё нет", notes_early[0])
+                upserted_m5 = upsert.call_args_list[0].args[0]
+                self.assertEqual(upserted_m5.index.max(), pd.Timestamp("2026-11-27 13:25"))
+
+                # В 13:35:00 свеча 13:30 закрылась -> появляется сигнал.
+                plans_ok, notes_ok, _ = sig.collect(
+                    store, settings, date(2026, 11, 27), broker,
+                    now=datetime(2026, 11, 27, 13, 35, 0, tzinfo=msk),
+                )
+            self.assertEqual(notes_ok, [])
+            self.assertEqual(next(iter(plans_ok.values()))["CNYRUBF@RTSX"]["target"], 1)
+
+    def test_morning_and_friday_exits_work_in_live_signal(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = RobotStore(Path(tmp) / "robots.db")
+            store.init_db()
+            store.create_account({"id": "acc-1", "mode": "LIVE"})
+            store.create_instance({
+                "id": "u-morn", "spec_id": "universal", "mode": "live",
+                "status": "active", "account": "acc-1", "pricing": "marketable",
+                "instrument": "CNY", "exposure": 1.0,
+                "params": {"ref": "10:05", "entry": "13:30", "long_off": 0.004,
+                           "short_off": 0.002, "hold": "morning", "exit": "10:20",
+                           "short_friday": False},
+            })
+            store.create_instance({
+                "id": "p-fri", "spec_id": "prostushka", "mode": "live",
+                "status": "active", "account": "acc-1", "pricing": "marketable",
+                "instrument": "CNY", "exposure": 1.0,
+                "params": {"ma_window": 200, "entry": "13:50", "filter_bars": 0,
+                           "short_friday": False, "timeframe": 60, "close_friday": True},
+            })
+            settings = live_settings_from_store(store)
+            idx = pd.date_range("2026-11-25 09:00", "2026-11-27 23:45", freq="5min")
+            close = 12.0 + (idx - idx[0]).total_seconds() / 3600 * 0.001
+            bars = pd.DataFrame({"open": close, "high": close + 0.01,
+                                 "low": close - 0.01, "close": close, "vol": 1.0},
+                                index=idx)
+            broker = FakeBroker(bars)
+            msk = timezone(timedelta(hours=3))
+            with mock.patch.object(sig.market, "init_db"), \
+                 mock.patch.object(sig.market, "upsert"):
+                # Утро 27.11 10:20: утренний выход для hold="morning".
+                s_morn = replace(settings, robots={"u-morn": settings.robots["u-morn"]})
+                p1, n1, r1 = sig.collect(
+                    store, s_morn, date(2026, 11, 27), broker,
+                    now=datetime(2026, 11, 27, 10, 20, 5, tzinfo=msk),
+                    slot_time="10:20",
+                )
+                self.assertEqual(n1, [])
+                self.assertEqual(next(iter(p1.values()))["CNYRUBF@RTSX"]["target"], 0)
+                self.assertIn("утренний выход", r1[0]["detail"])
+
+                # Четверг 26.11 в слот 23:40: пятничное закрытие не запускается.
+                s_fri = replace(settings, robots={"p-fri": settings.robots["p-fri"]})
+                p_thu, n_thu, _ = sig.collect(
+                    store, s_fri, date(2026, 11, 26), broker,
+                    now=datetime(2026, 11, 26, 23, 40, 5, tzinfo=msk),
+                    slot_time="23:40",
+                )
+                self.assertEqual(p_thu, {})
+                self.assertIn("только по пятницам", n_thu[0])
+
+                # Пятница 27.11 в слот 23:40: закрытие позиций на выходные.
+                p_fri, n_fri, r_fri = sig.collect(
+                    store, s_fri, date(2026, 11, 27), broker,
+                    now=datetime(2026, 11, 27, 23, 40, 5, tzinfo=msk),
+                    slot_time="23:40",
+                )
+                self.assertEqual(n_fri, [])
+                self.assertEqual(next(iter(p_fri.values()))["CNYRUBF@RTSX"]["target"], 0)
+                self.assertIn("пятничное закрытие", r_fri[0]["detail"])
+
+    def test_channel_break_tracks_entry_day_in_collect(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            store = RobotStore(Path(tmp) / "robots.db")
+            store.init_db()
+            store.create_account({"id": "acc-1", "mode": "LIVE"})
+            store.create_instance({
+                "id": "cb-1", "spec_id": "channel_break", "mode": "live",
+                "status": "active", "account": "acc-1", "pricing": "marketable",
+                "instrument": "CNY", "exposure": 1.0,
+                "params": {"start": "01:00", "switch": "13:00", "direction": "long",
+                           "sl": 5.0, "mode": "day", "boundary": "first_bar"},
+            })
+            settings = live_settings_from_store(store)
+            rows = []
+            days = pd.bdate_range("2026-11-25", periods=4)
+            for i, d in enumerate(days):
+                base = 100.0 + i * 2.0
+                for t in pd.date_range(d + pd.Timedelta(hours=9), d + pd.Timedelta(hours=16), freq="5min"):
+                    c = base + (5.0 if t.hour >= 14 else 0.0)
+                    rows.append((t, base, c + 0.5, c - 0.5, c, 10.0))
+            bars = pd.DataFrame(rows, columns=["dt", "open", "high", "low", "close", "vol"]).set_index("dt")
+            broker = FakeBroker(bars)
+            msk = timezone(timedelta(hours=3))
+            d_today = days[-1].date()
+            store.set_runtime("cb-1", {"symbol": "CNYRUBF@RTSX", "position": 1, "last_price": 111.0})
+            store.add_decision("cb-1", d_today, "14:05", "CNYRUBF@RTSX", 1, 111.0, "пробой HH",
+                               signal_id="sig-entry", status="sent")
+            with mock.patch.object(sig.market, "init_db"), \
+                 mock.patch.object(sig.market, "upsert"):
+                plans, _, _ = sig.collect(
+                    store, settings, d_today, broker,
+                    now=datetime(d_today.year, d_today.month, d_today.day, 15, 0, tzinfo=msk),
+                )
+            self.assertEqual(next(iter(plans.values()))["CNYRUBF@RTSX"]["target"], 1)
 
 
 if __name__ == "__main__":

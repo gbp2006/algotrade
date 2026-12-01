@@ -298,5 +298,15 @@ class TestFundBuyLimit(unittest.TestCase):
         self.assertGreater(store.brokers["A1"].sent[0]["qty"], 1000)
 
 
+class TestInstrumentLookup(unittest.TestCase):
+    def test_quarterly_contracts_use_own_tick_and_mult(self):
+        self.assertEqual(pos._instrument_for("SiZ6@RTSX").code, "Si")
+        self.assertEqual(pos._instrument_for("GDZ6@RTSX").code, "GOLD")
+        self.assertEqual(pos._instrument_for("RIZ6@RTSX").code, "RTS")
+        self.assertEqual(pos._instrument_for("CNYRUBF@RTSX").code, "CNY")
+        self.assertEqual(pos._instrument_for("RIZ6@RTSX").tick, 10.0)
+        self.assertAlmostEqual(pos._instrument_for("GDZ6@RTSX").mult, 82.2281)
+
+
 if __name__ == "__main__":
     unittest.main()
