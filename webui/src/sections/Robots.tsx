@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { api, keys } from '../lib/api';
 import { decisionInputs, decisionLabel } from '../lib/decisionView';
 import { money, time } from '../lib/format';
@@ -27,6 +27,34 @@ const tabs = [
   { id: 'schedule', label: 'Расписание' },
   { id: 'history', label: 'Дневник' },
 ];
+
+export function RobotJournal({ query, prompt, empty, children }: {
+  query: {
+    isPending: boolean;
+    isFetching: boolean;
+    isRefetchError: boolean;
+    error: Error | null;
+    refetch: () => unknown;
+  } | null;
+  prompt: string;
+  empty: string;
+  children?: ReactNode;
+}) {
+  if (!query) return <div className="empty">{prompt}</div>;
+  if (query.isPending) return <div className="empty" role="status">Загрузка журнала…</div>;
+
+  return <>
+    {query.error && <div className="mb-2 grid justify-items-start gap-2">
+      <div role="alert">
+        <ErrorBox error={`${query.isRefetchError ? 'Не удалось обновить журнал' : 'Не удалось загрузить журнал'}. ${query.error.message}`} />
+      </div>
+      <button type="button" className="btn" disabled={query.isFetching} onClick={() => void query.refetch()}>
+        {query.isFetching ? 'Загрузка…' : 'Повторить запрос'}
+      </button>
+    </div>}
+    {children ?? (!query.error && <div className="empty">{empty}</div>)}
+  </>;
+}
 
 export function Robots() {
   const tab = useUi((s) => s.tab) || 'mine';
@@ -322,11 +350,12 @@ export function Robots() {
               ))}
             </select>
           }>
-            {!historyId ? <div className="empty">Выберите робота, чтобы увидеть историю параметров, счёта и статусов</div>
-              : changes.isLoading ? <div className="skeleton h-20" />
-              : (changes.data ?? []).length ? (
+            <RobotJournal query={historyId ? changes : null}
+              prompt="Выберите робота, чтобы увидеть историю параметров, счёта и статусов"
+              empty="Событий пока нет">
+              {changes.data?.length ? (
                 <div className="grid gap-2">
-                  {(changes.data ?? []).map((event) => (
+                  {changes.data.map((event) => (
                     <div key={event.id} className="rounded-lg border-l-2 border-accent bg-elevated p-3">
                       <div className="flex justify-between text-[11px] text-muted">
                         <span>{time(event.created_at)} · {event.actor}</span>
@@ -341,13 +370,15 @@ export function Robots() {
                     </div>
                   ))}
                 </div>
-              ) : <div className="empty">Событий пока нет</div>}
+              ) : null}
+            </RobotJournal>
           </Card>
           <Card title="Журнал решений робота">
-            {!historyId ? <div className="empty">Выберите робота, чтобы увидеть его сигналы</div>
-              : (decisions.data?.items ?? []).length ? (
+            <RobotJournal query={historyId ? decisions : null}
+              prompt="Выберите робота, чтобы увидеть его сигналы" empty="Решений пока нет">
+              {decisions.data?.items.length ? (
                 <div className="grid gap-2">
-                  {(decisions.data?.items ?? []).map((row, index) => (
+                  {decisions.data.items.map((row, index) => (
                     <div key={`${String(row.ts)}-${index}`}
                       className="rounded-lg border-l-2 border-accent bg-elevated p-3">
                       <div className="flex justify-between text-[11px] text-muted">
@@ -363,7 +394,8 @@ export function Robots() {
                     </div>
                   ))}
                 </div>
-              ) : <div className="empty">Решений пока нет — робот ещё не считал сигнал</div>}
+              ) : null}
+            </RobotJournal>
           </Card>
         </TabPanel>
       </Tabs>

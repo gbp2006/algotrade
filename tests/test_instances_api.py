@@ -349,7 +349,8 @@ class TestApiViews(unittest.TestCase):
         src = path.read_text(encoding="utf-8")
         self.assertIn("Мои роботы", src)
         self.assertNotIn("Прогон сейчас", src)  # ручного запуска нет
-        self.assertNotIn("Повторить", src)  # реплей удалён
+        schedule_panel = src.split('<TabPanel value="schedule">', 1)[1].split("</TabPanel>", 1)[0]
+        self.assertNotIn("Повторить", schedule_panel)  # реплей торговых запусков удалён
         self.assertIn("сигнал:", src)  # живой робот показывает источник сигнала
         self.assertNotIn("Проверить бой", src)
         self.assertNotIn("dry-run", src)
