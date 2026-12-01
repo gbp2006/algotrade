@@ -596,8 +596,6 @@ def state():
                        "update_live": timer_state("algotrading-update-live.timer"),
                        "backup": timer_state("algotrading-backup.timer"),
                        "web": timer_state("algotrading-web.service")},
-            # Справочно: устаревший бумажный флаг, на бой не влияет (ADR 29.11).
-            "stop": STOP.exists(),
             "watchdog": wd,
             "alerts": {"digest": digest, "seen": seen,
                        "dismissed": bool(digest) and digest == seen},
@@ -739,7 +737,7 @@ def api_trades(config: str | None = None):
 
 @app.get("/api/health")
 def api_health():
-    """Статус бумажного теста: таймеры, стоп-флаг, свежесть данных, журнал.
+    """Состояние живых служб и источников данных для панели.
 
     Для внешних мониторов: 200, если ok, иначе 503 (проблемы — в теле).
     """
@@ -752,7 +750,6 @@ def api_health():
         "warnings": (wd or {}).get("warnings") or [],
         "data_date": (wd or {}).get("data_date"),
         "rows": (wd or {}).get("rows") or 0,
-        "stop": bool(STOP.exists()),
     }, status_code=200 if ok else 503)
 
 

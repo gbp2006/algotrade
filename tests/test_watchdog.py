@@ -7,7 +7,7 @@ import json
 import sys
 import tempfile
 import unittest
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -18,119 +18,51 @@ _spec = importlib.util.spec_from_file_location("watchdog", ROOT / "scripts" / "4
 wd = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(wd)
 
-IDS = ["p-base", "p-fast", "p-h1", "p-friday", "u-base", "u-wide",
-       "u-morning", "p-rts", "p-gold"]
-
-
 class TestWatchdog(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.dir = Path(self.tmp.name)
-        (self.dir / "results").mkdir()
-        self.paper = self.dir / "results" / "paper.csv"
-        self.addCleanup(self.tmp.cleanup)
+    def test_finam_health_uses_poll_cursor_after_market_close(self):
+        from algo.market_history import MSK
 
-    def _journal(self, day: str | None = None):
-        day = day or str(date.today())
-        header = "date,time,config,instrument,symbol,strategy,price,signal,target,contracts,equity_before,action,position_after,note\n"
-        lines = [header]
-        for cfg in IDS:
-            lines.append(f"{day},13:50,{cfg},CNY,CNYRUBF@RTSX,prostushka,12.29,0,0,0,200000,решение,0,тест\n")
-        self.paper.write_text("".join(lines), encoding="utf-8")
-
-    def _patches(self, data_date="2026-11-20"):
-        return [
-            mock.patch.object(wd, "ROOT", self.dir),
-            mock.patch.object(wd, "PAPER", self.paper),
-            mock.patch.object(wd, "BACKUP_STATE", self.dir / "results" / "backup.json"),
-            mock.patch.object(wd, "data_freshness", lambda: data_date),
-            mock.patch.object(wd, "decision_configs",
-                              lambda rows: list(IDS)),
-            mock.patch.object(wd, "fund_parking_warnings", lambda: []),
+        now = datetime.now(MSK).replace(tzinfo=None)
+        rows = [
+            {"symbol": "fresh", "last_bar": "2026-11-20 23:49:00",
+             "recent_until": now.isoformat()},
+            {"symbol": "stale", "recent_until": (now - timedelta(minutes=10)).isoformat()},
+            {"symbol": "failed", "recent_until": now.isoformat(), "recent_error": "timeout"},
+            {"symbol": "new"},
+            {"symbol": "invalid", "recent_until": "invalid"},
         ]
+        with mock.patch("algo.market_history.instruments", return_value=rows):
+            bar_date, warnings = wd.market_data_health()
+        self.assertEqual(bar_date, "2026-11-20")
+        self.assertEqual(warnings, [
+            "FINAM stale: успешный опрос был 10 мин назад",
+            "FINAM failed: ошибка опроса — timeout",
+            "FINAM new: успешного опроса пока не было",
+            "FINAM invalid: некорректное время последнего опроса",
+        ])
 
-    def test_decision_configs_follow_active_instances(self):
-        rows = [{"config": "p-new"}, {"config": "gone-old"}]
-        with mock.patch("algo.instance_configs.active_configs",
-                        return_value=[mock.Mock(id="p-new")]):
-            self.assertEqual(wd.decision_configs(rows), ["p-new"])
-        with mock.patch("algo.instance_configs.active_configs",
-                        side_effect=RuntimeError("нет store")):
-            self.assertEqual(wd.decision_configs(rows), [])
-
-    def test_new_config_not_expected_on_old_days(self):
-        today, old = date.today(), date.today() - timedelta(days=1)
-        header = ("date,time,config,instrument,symbol,strategy,price,signal,target,"
-                  "contracts,equity_before,action,position_after,note\n")
-        lines = [header]
-        for d in (old, today):
-            for cfg in IDS:
-                lines.append(f"{d},13:50,{cfg},CNY,CNYRUBF@RTSX,prostushka,12.29,0,0,0,200000,решение,0,тест\n")
-        lines.append(f"{today},13:50,p-new,CNY,CNYRUBF@RTSX,prostushka,12.29,0,0,0,200000,решение,0,новый\n")
-        self.paper.write_text("".join(lines), encoding="utf-8")
-        patches = self._patches()[:-1] + [
-            mock.patch.object(wd, "decision_configs",
-                              lambda rows: list(IDS) + ["p-new"])]
-        for p in patches:
-            p.start()
-        try:
-            res = wd.check()
-        finally:
-            for p in reversed(patches):
-                p.stop()
-        self.assertFalse(any(str(old) in p for p in res["problems"]), res["problems"])
-
-    def test_check_ok_when_all_present(self):
-        self._journal()
-        patches = self._patches()
-        for p in patches:
-            p.start()
-        try:
-            res = wd.check()
-        finally:
-            for p in reversed(patches):
-                p.stop()
-        self.assertTrue(res["ok"], res)
-        self.assertEqual(res["data_date"], "2026-11-20")
-
-    def test_stale_data_is_warning(self):
-        self._journal()
-        patches = self._patches(data_date="2026-11-01")
-        for p in patches:
-            p.start()
-        try:
-            res = wd.check()
-        finally:
-            for p in reversed(patches):
-                p.stop()
-        self.assertTrue(any("устарели" in w for w in res["warnings"]), res)
+    def test_check_reports_inactive_service(self):
+        with mock.patch.object(wd, "market_data_health", return_value=("2026-11-20", [])), \
+             mock.patch.object(wd, "systemd_active", side_effect=lambda name: name != wd.TIMERS[0]), \
+             mock.patch.object(wd, "fund_parking_warnings", return_value=[]), \
+             mock.patch.object(wd, "backup_age_hours", return_value=1):
+            result = wd.check()
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["data_date"], "2026-11-20")
+        self.assertEqual(result["problems"], [f"{wd.TIMERS[0]}: не активен"])
 
     def test_backup_freshness_is_warning(self):
-        self._journal()
-        state = self.dir / "results" / "backup.json"
-        patches = self._patches()
-        for p in patches:
-            p.start()
-        try:
-            state.write_text(json.dumps({"at": datetime.now().isoformat(timespec="seconds")}),
-                             encoding="utf-8")
-            fresh = wd.check()
-            old = datetime.now() - timedelta(hours=48)
-            state.write_text(json.dumps({"at": old.isoformat(timespec="seconds")}),
-                             encoding="utf-8")
-            stale = wd.check()
-        finally:
-            for p in reversed(patches):
-                p.stop()
-        self.assertFalse(any("бэкапы: последний снимок" in w for w in fresh["warnings"]), fresh)
-        self.assertTrue(any("бэкапы: последний снимок" in w for w in stale["warnings"]), stale)
-
-    def test_data_freshness_reads_live_csv(self):
-        csv_text = "dt,open,high,low,close,vol\n2026-11-19 13:45:00,1,1,1,1,1\n2026-11-19 13:50:00,2,2,2,2,2\n"
-        (self.dir / "results" / "finam_m5_CNY.csv").write_text(csv_text, encoding="utf-8")
-        with mock.patch.object(wd, "ROOT", self.dir):
-            self.assertEqual(wd.data_freshness(), "2026-11-19")
-
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp) / "backup.json"
+            with mock.patch.object(wd, "BACKUP_STATE", state), \
+                 mock.patch.object(wd, "market_data_health", return_value=(None, [])), \
+                 mock.patch.object(wd, "systemd_active", return_value=True), \
+                 mock.patch.object(wd, "fund_parking_warnings", return_value=[]):
+                state.write_text(json.dumps({"at": datetime.now().isoformat()}), encoding="utf-8")
+                self.assertEqual(wd.check()["warnings"], [])
+                old = datetime.now() - timedelta(hours=48)
+                state.write_text(json.dumps({"at": old.isoformat()}), encoding="utf-8")
+                self.assertEqual(wd.check()["warnings"], ["бэкапы: последний снимок 48 ч назад"])
 
     def test_paused_fund_with_units_is_warning(self):
         st = mock.Mock()

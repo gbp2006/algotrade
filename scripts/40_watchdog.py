@@ -1,41 +1,16 @@
-"""Сторож бумажного теста: проверяет, что всё идёт, и пишет results/health.json.
-
-Проверки (живой прототип: данные — котировки/API + кэш, архив нужен только для
-бэктестов, которые живут на проверяющем ПК, не здесь):
-  - таймеры (включая бэкап) и служба дашборда активны;
-  - за последние торговые дни есть записи по всем конфигурациям-решениям;
-  - нет дублей и записей из будущего;
-  - стоп-флаг, свежесть последнего бэкапа.
-"""
+"""Проверки живого контура и источников данных для панели."""
 
 from __future__ import annotations
 
-import csv
 import json
 import subprocess
-from datetime import date, datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-PAPER = ROOT / "results" / "paper.csv"
 HEALTH = ROOT / "results" / "health.json"
 BACKUP_STATE = ROOT / "results" / "backup.json"
 BACKUP_MAX_AGE_HOURS = 36  # ежедневный бэкап в 03:00 + запас на один пропуск
-
-def decision_configs(rows: list[dict]) -> list[str]:
-    """Конфиги, с которых ждём решения: активные инстансы с записями в журнале.
-
-    Захардкоженного резервного списка нет: при недоступном store проверка
-    решений не делается, а не гадает по устаревшим id (ADR 28.11).
-    """
-    try:
-        from algo.instance_configs import active_configs
-        active = {c.id for c in active_configs("paper")}
-    except Exception:  # noqa: BLE001 — store недоступен: список решений пуст
-        return []
-    seen = {r.get("config") for r in rows}
-    return sorted(active & seen)
-
 
 def backup_age_hours(now: datetime | None = None) -> float | None:
     """Возраст последнего бэкапа из backup.json; None — нет достоверных сведений."""
@@ -51,9 +26,6 @@ def backup_age_hours(now: datetime | None = None) -> float | None:
 
 TIMERS = ["algotrading-web.service", "algotrading-scheduler.service",
           "algotrading-update-live.timer", "algotrading-backup.timer"]
-MAX_LOOKBACK = 5  # сколько последних торговых дней проверять
-
-
 def systemd_active(name: str) -> bool:
     """True, если юнит найден И активен. Юнит, которого нет в системе (локальная копия
     панели), не считаем проблемой — проверяем только там, где он может быть."""
@@ -70,40 +42,44 @@ def systemd_active(name: str) -> bool:
         return True
 
 
-def read_rows() -> list[dict]:
-    if not PAPER.exists():
-        return []
-    with PAPER.open(encoding="utf-8") as f:
-        return [r for r in csv.DictReader(f) if "config" in r]
+def market_data_health() -> tuple[str | None, list[str]]:
+    """Проверять доступность опроса FINAM, а не возраст последней свечи.
 
+    Вне торговой сессии свежих баров нет по расписанию. `recent_until` отражает
+    успешный ответ API и продвигается также при пустом ответе, поэтому годится
+    для проверки связи и не даёт ложного ночного предупреждения.
+    """
+    from algo import market_history
 
-def trading_days_back(n: int) -> list[date]:
-    out, d = [], date.today()
-    while len(out) < n:
-        if d.weekday() < 5:
-            out.append(d)
-        d -= timedelta(days=1)
-    return out
-
-
-def data_freshness() -> str | None:
-    """Дата последнего живого M5-бара: CSV Финама, при отсутствии — БД."""
-    live = ROOT / "results" / "finam_m5_CNY.csv"
-    if live.exists():
-        try:
-            lines = live.read_text(encoding="utf-8").strip().splitlines()
-            if len(lines) > 1:
-                return lines[-1].split(",")[0][:10]
-        except Exception:  # noqa: BLE001 — битый файл не должен ронять панель
-            pass
+    checked_at = datetime.now(market_history.MSK).replace(tzinfo=None)
     try:
-        from algo import store
-        st = store.stats()
-        if not st.empty:
-            return str(st["last"].max())[:10]
-    except Exception:  # noqa: BLE001
-        pass
-    return None
+        rows = market_history.instruments()
+    except Exception as exc:  # noqa: BLE001 — передаём проблему в панель
+        return None, [f"FINAM: не удалось прочитать состояние сбора данных ({exc})"]
+    if not rows:
+        return None, ["FINAM: реестр инструментов пуст"]
+
+    warnings: list[str] = []
+    last_bar_dates = [str(row["last_bar"])[:10] for row in rows if row.get("last_bar")]
+    for row in rows:
+        symbol = str(row.get("symbol") or "инструмент")
+        error = row.get("recent_error")
+        if error:
+            warnings.append(f"FINAM {symbol}: ошибка опроса — {error}")
+            continue
+        cursor = row.get("recent_until")
+        if not cursor:
+            warnings.append(f"FINAM {symbol}: успешного опроса пока не было")
+            continue
+        try:
+            polled_until = datetime.fromisoformat(str(cursor))
+            age = max(0.0, (checked_at - polled_until).total_seconds())
+        except (TypeError, ValueError):
+            warnings.append(f"FINAM {symbol}: некорректное время последнего опроса")
+            continue
+        if age > 5 * 60:
+            warnings.append(f"FINAM {symbol}: успешный опрос был {int(age // 60)} мин назад")
+    return max(last_bar_dates, default=None), warnings
 
 
 def fund_parking_warnings() -> list[str]:
@@ -146,11 +122,8 @@ def check() -> dict:
     problems: list[str] = []
     warnings: list[str] = []
     now = datetime.now()
-    data_date = data_freshness()
-    if data_date:
-        last_trading_day = str(trading_days_back(1)[0])
-        if data_date < last_trading_day:
-            warnings.append(f"данные устарели: последний бар {data_date}")
+    data_date, market_warnings = market_data_health()
+    warnings.extend(market_warnings)
 
     for t in TIMERS:
         if not systemd_active(t):
@@ -163,12 +136,6 @@ def check() -> dict:
         warnings.append("бэкапы: нет сведений о последнем снимке (results/backup.json)")
     elif backup_age > BACKUP_MAX_AGE_HOURS:
         warnings.append(f"бэкапы: последний снимок {backup_age:.0f} ч назад")
-
-    # данные для свежести проверяем не здесь: живой контур — котировки/API + кэш,
-    # архив нужен только для бэктестов, которые живут на проверяющем ПК.
-
-    # Бумажный журнал удалён с WSL: тестовые прогоны делаются на десктопе.
-    # Живой контур проверяется по бэкапам, свежести котировок и заявок.
 
     return {
         "checked": now.strftime("%Y-%m-%d %H:%M:%S"),
