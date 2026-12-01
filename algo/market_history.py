@@ -9,7 +9,7 @@ import threading
 
 import pandas as pd
 
-from . import store
+from . import market_events, store
 from .broker.finam import FinamBroker
 
 MSK = dt.timezone(dt.timedelta(hours=3))
@@ -79,6 +79,7 @@ def init() -> None:
             CREATE UNIQUE INDEX IF NOT EXISTS market_events_pending
             ON market_collection_events(symbol, phase) WHERE resolved_at IS NULL
         """)
+        market_events.init(con)
 
 
 def add(symbol: str, name: str, start: dt.date = DEFAULT_START) -> None:
@@ -191,6 +192,9 @@ def _collect_range(broker, symbol, phase, left, right, now, *, history_start=Non
     error_column = {"recent": "recent_error", "history": "history_error"}.get(phase)
     bounds = left.isoformat(" "), right.isoformat(" ")
     with store.connect() as con:
+        if phase == "recent":
+            first_minute = now.replace(second=0, microsecond=0) - dt.timedelta(minutes=1)
+            market_events.start(con, symbol, first_minute)
         pending = con.execute("""
             SELECT id, range_start, range_end FROM market_collection_events
             WHERE symbol=? AND phase=? AND resolved_at IS NULL
@@ -201,6 +205,7 @@ def _collect_range(broker, symbol, phase, left, right, now, *, history_start=Non
         left, right = map(dt.datetime.fromisoformat, bounds)
     try:
         m1 = _fetch(broker, symbol, left, right)
+        observed_at = dt.datetime.now(MSK).strftime("%Y-%m-%d %H:%M:%S")
         inserted = corrected = 0
         if not m1.empty and (not error_column or pending):
             saved = store.read(symbol, "M1", left, right, SOURCE)
@@ -216,6 +221,7 @@ def _collect_range(broker, symbol, phase, left, right, now, *, history_start=Non
         with store.connect() as con:
             store.upsert(m1, symbol, "M1", SOURCE, connection=con)
             if phase == "recent":
+                market_events.publish(con, symbol, m1, observed_at)
                 con.execute("""
                     UPDATE market_instruments SET recent_until=?,
                         history_before=coalesce(history_before,?), recent_error=NULL WHERE symbol=?

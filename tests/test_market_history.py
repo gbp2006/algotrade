@@ -10,7 +10,7 @@ from unittest.mock import patch
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from algo import market_history, store
+from algo import market_events, market_history, store
 
 
 class MarketHistoryTests(unittest.TestCase):
@@ -63,6 +63,70 @@ class MarketHistoryTests(unittest.TestCase):
         self.assertEqual(self.row()["recent_until"], "2026-11-30 15:00:00")
         self.assertFalse(self.row()["recent_error"])
 
+    def test_minute_events_follow_rest_confirmation_and_keep_original_snapshot(self):
+        def candles(minutes, prices):
+            return pd.DataFrame(dict.fromkeys(store.COLS, prices),
+                                index=pd.DatetimeIndex(minutes))
+
+        old, first, late, third, current = [
+            dt.datetime(2026, 11, 30, 13, 58) + dt.timedelta(minutes=offset)
+            for offset in range(5)
+        ]
+        with patch.object(self, "bars", return_value=candles([old, first, late], [1, 2, 3])):
+            market_history.collect(self, self.row(), self.now, recent=True)
+            market_history.collect(self, self.row(), self.now, recent=False)
+        events = market_events.read_since(self.symbol, 0)
+        self.assertEqual([(event.minute, event.close) for event in events], [(first, 2)])
+        cursor = market_events.latest_id(self.symbol)
+        self.assertEqual(cursor, events[0].id)
+
+        next_poll = self.now + dt.timedelta(minutes=2)
+        with patch.object(self, "bars", return_value=candles([first, third, current], [4, 5, 6])):
+            market_history.collect(self, self.row(), next_poll, recent=True)
+        self.assertEqual(
+            [event.minute for event in market_events.read_since(self.symbol, cursor)], [third]
+        )
+        with patch.object(self, "bars", return_value=candles([first, late, third], [4, 7, 5])):
+            market_history.collect(self, self.row(), next_poll + dt.timedelta(minutes=1), recent=True)
+        third_event, = market_events.read_since(self.symbol, cursor, limit=1)
+        late_event, = market_events.read_since(self.symbol, third_event.id)
+        self.assertEqual((third_event.minute, late_event.minute, late_event.volume), (third, late, 7))
+        self.assertEqual(market_events.read_since(self.symbol, 0)[0], events[0])
+        self.assertEqual(store.read(self.symbol, source=market_history.SOURCE).loc[first, "close"], 4)
+        self.assertEqual(market_events.read_since("USDRUBF@RTSX", 0), [])
+
+    def test_minute_events_recover_failed_request_and_commit_atomically(self):
+        with patch.object(self, "bars", side_effect=ConnectionError), self.assertLogs():
+            market_history.collect(self, self.row(), self.now, recent=True)
+        self.assertEqual(market_events.latest_id(self.symbol), 0)
+        self.assertIsNone(self.row()["recent_until"])
+
+        def fail_after_publish(con, symbol, bars, observed_at):
+            original_publish(con, symbol, bars, observed_at)
+            raise RuntimeError("сбой записи")
+
+        original_publish = market_events.publish
+        retry = self.now + dt.timedelta(minutes=3)
+        with patch.object(market_events, "publish", side_effect=fail_after_publish), self.assertLogs():
+            market_history.collect(self, self.row(), retry, recent=True)
+        self.assertEqual(market_events.latest_id(self.symbol), 0)
+        self.assertIsNone(self.row()["last_bar"])
+        self.assertIsNone(self.row()["recent_until"])
+
+        market_history.collect(self, self.row(), retry, recent=True)
+        cursor = market_events.latest_id(self.symbol)
+        recovered, = market_events.read_since(self.symbol, 0)
+        self.assertEqual(recovered.minute, dt.datetime(2026, 11, 30, 13, 59))
+        self.assertEqual(self.row()["recent_until"], "2026-11-30 14:00:00")
+        # Следующий запрос охватывает весь разрыв, включая минуты без предыдущего опроса.
+        index = pd.DatetimeIndex(pd.date_range("2026-11-30 14:00", periods=4, freq="min"))
+        with patch.object(self, "bars", return_value=pd.DataFrame(1.0, index=index, columns=store.COLS)):
+            market_history.collect(self, self.row(), retry, recent=True)
+        self.assertEqual(
+            [event.minute for event in market_events.read_since(self.symbol, cursor)],
+            index[:3].to_pydatetime().tolist(),
+        )
+
     def test_rolling_audit_repairs_partial_success_and_keeps_unreturned_bars(self):
         index = pd.DatetimeIndex(["2026-11-30 11:00", "2026-11-30 11:01"])
         first = pd.DataFrame(1.0, index=index, columns=store.COLS)
@@ -77,6 +141,7 @@ class MarketHistoryTests(unittest.TestCase):
             self.assertEqual(bars.call_count, 1)
         candles = store.read(self.symbol, source=market_history.SOURCE)
         self.assertEqual(candles["close"].tolist(), [2.0, 1.0, 2.0])
+        self.assertEqual(market_events.read_since(self.symbol, 0), [])
         event = self.row()["collection_events"][0]
         self.assertEqual((event["phase"], event["inserted"], event["corrected"]), ("rolling", 1, 1))
 
