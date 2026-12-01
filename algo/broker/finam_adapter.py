@@ -16,6 +16,7 @@ class FinamAdapter(BrokerAdapter):
     name = "finam"
 
     def __init__(self, secret: str | None = None, account: str | None = None):
+        self._explicit_account = bool(account)
         self.broker = FinamBroker(secret=secret, account=account)
 
     # --- данные ---
@@ -59,7 +60,12 @@ class FinamAdapter(BrokerAdapter):
 
     def check_connection(self) -> ConnectionStatus:
         try:
-            self.broker.account()
-            return ConnectionStatus(True, "account: OK")
+            if self._explicit_account:
+                self.broker.account()
+                return ConnectionStatus(True, "account: OK")
+            details = self.broker.session_details()
+            accounts = details.get("account_ids") or []
+            suffix = f" (счетов: {len(accounts)})" if accounts else ""
+            return ConnectionStatus(True, f"session: OK{suffix}")
         except Exception as exc:  # noqa: BLE001 — статус, а не исключение
             return ConnectionStatus(False, f"{type(exc).__name__}: {exc}"[:200])

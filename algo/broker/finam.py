@@ -93,6 +93,11 @@ class FinamBroker:
         from .secrets import resolve_service_secret  # локальный импорт: без цикла
         return cls(secret=resolve_service_secret(), account=account, **kwargs)
 
+    def session_details(self) -> dict:
+        """Проверить текущую сессию и вернуть метаданные токена (account_ids и др.)."""
+        token = self._auth()
+        return self._call("POST", "/v1/sessions/details", body={"token": token})
+
     # ---------- данные ----------
     def schedule(self, symbol: str) -> list[dict]:
         """Расписание точного инструмента: отсортированные интервалы в UTC."""
