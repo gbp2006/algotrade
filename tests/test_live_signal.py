@@ -39,6 +39,63 @@ def rising_bars() -> pd.DataFrame:
 
 
 class TestLiveSignal(unittest.TestCase):
+    def test_donchian_uses_closed_minutes_before_broker_window(self):
+        days = pd.bdate_range(end="2026-11-27", periods=30)
+        m1 = pd.DataFrame(
+            {"open": 12.0, "high": 12.1, "low": 11.9, "close": 12.0, "vol": 1.0},
+            index=days + pd.Timedelta(hours=13, minutes=55),
+        )
+        # Пробой до начала окна M5, затем удержание позиции.
+        m1.loc[m1.index[-10:], ["open", "high", "low", "close"]] += 1.0
+        broker = FakeBroker(m1.loc[days[-1] - pd.Timedelta(days=10):].copy())
+        # Свеча текущего дня из другого ТФ не должна менять вчерашний сигнал.
+        m1.loc[m1.index[-1], "close"] = 1.0
+        day = days[-1].date()
+        symbol = "CNYRUBF@RTSX"
+        iid = "donchian-test"
+        with tempfile.TemporaryDirectory() as tmp, \
+             mock.patch.object(sig.market, "DB_PATH", Path(tmp) / "market.db"):
+            store = RobotStore(Path(tmp) / "robots.db")
+            store.init_db()
+            store.create_account({"id": "acc-1", "mode": "LIVE"})
+            store.create_instance({
+                "id": iid, "spec_id": "donchian", "mode": "live",
+                "status": "active", "account": "acc-1", "instrument": "CNY",
+                "pricing": "marketable",
+                "params": {"entry": 20, "exit": 10, "entry_time": "13:55"},
+            })
+            settings = live_settings_from_store(store)
+            sig.market.init_db()
+            sig.market.upsert(m1, "OTHER@RTSX", "M1", "finam_m1")
+            sig.market.upsert(m1, symbol, "M1", "iss")
+            sig.market.upsert(m1.iloc[-20:], symbol, "M1", "finam_m1")
+            plans, notes, recorded = sig.collect(store, settings, day, broker)
+            self.assertEqual((plans, recorded), ({}, []))
+            self.assertIn("закрытых дневных баров: 19", notes[0])
+
+            old = m1.iloc[:-20].copy()
+            # В первой дате добавляем минуту, чтобы проверить HLC вместо выборки одного бара.
+            first = old.iloc[[0]].copy()
+            first.index -= pd.Timedelta(minutes=1)
+            first.loc[:, ["high", "low", "close"]] = [12.5, 11.5, 12.4]
+            sig.market.upsert(pd.concat([first, old]), symbol, "M1", "finam_m1")
+            history = sig.closed_daily(symbol, day)
+            self.assertEqual(list(history.iloc[0][["high", "low", "close"]]),
+                             [12.5, 11.5, 12.0])
+            plans, notes, recorded = sig.collect(store, settings, day, broker)
+            self.assertEqual(notes, [])
+            self.assertEqual(next(iter(plans.values()))[symbol]["target"], 1)
+            self.assertEqual(recorded[0]["price"], 13.0)
+            self.assertEqual(recorded[0]["inputs"]["history_days"], 29)
+            self.assertEqual(recorded[0]["inputs"]["signal_day"], str(days[-2].date()))
+
+            with sig.market.connect() as con:
+                con.execute("DELETE FROM bars WHERE source='finam_m1' AND symbol=? AND dt=?",
+                            (symbol, str(m1.index[-2])))
+            plans, notes, recorded = sig.collect(store, settings, day, broker)
+            self.assertEqual((plans, recorded), ({}, []))
+            self.assertIn("M1 по CNYRUBF@RTSX отстают от M5", notes[0])
+
     def test_signal_without_paper_csv(self):
         with tempfile.TemporaryDirectory() as tmp:
             store = RobotStore(Path(tmp) / "robots.db")

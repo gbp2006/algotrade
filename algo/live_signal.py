@@ -1,6 +1,7 @@
 """Сигнал боевого контура считается по свежим барам, а не читается из paper.csv.
 
-Данные: Finam M5 (+ дневные бары) → `market.db`, оттуда же их читает панель.
+Данные: свежие Finam M5 (+ дневные бары) → `market.db` для панели.
+Donchian восстанавливает дневную историю из закрытых M1 Финама в `market.db`.
 Решение: те же функции `algo.live.decision` / `algo.channel_live.channel_decision`,
 что и в бумажном контуре, но параметры берутся из карточки самого робота.
 Каждое решение пишется в персональный журнал `RobotStore.robot_decisions`
@@ -15,12 +16,15 @@ import datetime as dt
 import uuid
 from typing import Any
 
+import pandas as pd
+
 from . import store as market
 from .channel_live import channel_decision
 from .configs import Config
 from .instruments import DEFAULT, INSTRUMENTS
 from .live import decision
 from .live_config import LiveSettings
+from .market_history import closed_daily
 from .robot_library import get_spec
 from .robot_store import RobotStore
 from .rollover_integration import front_symbol
@@ -91,7 +95,20 @@ def collect(store: RobotStore, settings: LiveSettings, day: dt.date,
             dec = channel_decision(cfg.params, m5,
                                    int(runtime.get("position") or 0),
                                    float(runtime.get("last_price") or 0.0))
-        elif cfg.strategy in ("prostushka", "universal", "donchian"):
+        elif cfg.strategy == "donchian":
+            history = closed_daily(symbol, day)
+            previous = m5.index[m5.index < pd.Timestamp(day)].to_series()
+            last_m5 = previous.groupby(previous.index.normalize()).max()
+            last_m1 = history["last_minute"].reindex(last_m5.index)
+            if last_m1.isna().any() or (last_m1 < last_m5).any():
+                notes.append(f"{iid}: M1 по {symbol} отстают от M5 за прошедшие дни")
+                continue
+            dec = decision(cfg, m5, day, daily_history=history)
+            if dec is None:
+                notes.append(f"{iid}: решения на {day} ещё нет "
+                             f"(закрытых дневных баров: {len(history)})")
+                continue
+        elif cfg.strategy in ("prostushka", "universal"):
             dec = decision(cfg, m5, day)
         if dec is None:
             notes.append(f"{iid}: решения на {day} ещё нет")

@@ -62,7 +62,8 @@ def decision_configs(configs) -> list:
     return [c for c in configs if c.strategy in ("prostushka", "universal", "donchian")]
 
 
-def decision(cfg: Config, m5: pd.DataFrame, day) -> Decision | None:
+def decision(cfg: Config, m5: pd.DataFrame, day, *,
+             daily_history: pd.DataFrame | None = None) -> Decision | None:
     """Целевая позиция по конфигурации на указанный день. None — решения ещё нет."""
     params = cfg.params
     today = m5[m5.index.date == day]
@@ -113,16 +114,19 @@ def decision(cfg: Config, m5: pd.DataFrame, day) -> Decision | None:
         # сегодняшний день нельзя (look-ahead). Логика та же, что в бэктесте.
         from .strategies.candidates import daily_bars, donchian_signal
 
-        prev = m5[m5.index.normalize() < pd.Timestamp(day).normalize()]
-        if prev.empty:
-            return None
         entry = int(params.get("entry", 20))
         exit_ = int(params.get("exit", 10))
-        sig = donchian_signal(daily_bars(prev), entry, exit_,
-                              bool(params.get("allow_short", True)))
+        cutoff = pd.Timestamp(day).normalize()
+        if daily_history is None:
+            history = daily_bars(m5[m5.index < cutoff])
+        else:
+            history = daily_history[daily_history.index < cutoff]
+            if len(history) <= entry:
+                return None
         ts = _first_at(today, params.get("entry_time", "13:55"))
-        if ts is None or sig.empty:
+        if ts is None or history.empty:
             return None
+        sig = donchian_signal(history, entry, exit_, bool(params.get("allow_short", True)))
         target = int(sig.iloc[-1])
         close = float(m5.loc[ts, "close"])
         return Decision(
@@ -131,7 +135,8 @@ def decision(cfg: Config, m5: pd.DataFrame, day) -> Decision | None:
             f"по дню {sig.index[-1]:%Y-%m-%d}",
             {"strategy": "donchian", "entry_window": entry, "exit_window": exit_,
              "signal_day": f"{sig.index[-1]:%Y-%m-%d}", "raw_signal": target,
-             "close": close})
+             "history_start": f"{history.index[0]:%Y-%m-%d}",
+             "history_days": len(history), "close": close})
 
     if cfg.strategy == "universal":
         ts_ref = _first_at(today, params["ref"])

@@ -21,6 +21,25 @@ WAKE = threading.Event()
 LOG = logging.getLogger(__name__)
 
 
+def closed_daily(symbol: str, before: dt.date) -> pd.DataFrame:
+    """Дневные HLC из закрытых M1 Финама до указанной даты МСК."""
+    with store.connect() as con:
+        return pd.read_sql_query("""
+            WITH daily AS (
+                SELECT substr(dt, 1, 10) AS day, MAX(h) AS high, MIN(l) AS low,
+                       MAX(dt) AS last_minute
+                FROM bars
+                WHERE symbol=? AND tf='M1' AND source=? AND dt<?
+                GROUP BY substr(dt, 1, 10)
+            )
+            SELECT daily.day, daily.high, daily.low, b.c AS close, daily.last_minute
+            FROM daily JOIN bars AS b
+                ON b.symbol=? AND b.tf='M1' AND b.source=? AND b.dt=daily.last_minute
+            ORDER BY daily.day
+        """, con, params=(symbol, SOURCE, before.isoformat(), symbol, SOURCE),
+            index_col="day", parse_dates=["day", "last_minute"])
+
+
 def init() -> None:
     store.init_db()
     with store.connect() as con:
