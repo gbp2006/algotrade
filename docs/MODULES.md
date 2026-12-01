@@ -108,6 +108,7 @@
 
 | Часть | Роль | Входы → выходы, сайд-эффекты | Зависимости | Тесты |
 |---|---|---|---|---|
+| `.agents/skills/trade-api/SKILL.md` | Навык работы с Finam Trade API | Запрос о Финаме и YAML-поля навыка → загрузка инструкций агентом | Codex, Finam Trade API | `skills/list` в Codex, `skill-creator/scripts/quick_validate.py` |
 | `infra/db/memory.py`, `.opencode/commands/mem.md`, `.opencode/commands/sync.md` | Индекс истории и передача работы | `notes.md` → статус и история; открытые `- [ ]` из `PLAN.md` → CLI/MCP-бриф независимо от статуса; `check` → темы без следующего шага и неизвестные статусы; обновляет производные SQLite и `INDEX.md` | Markdown, SQLite FTS5 | `infra/db/test_memory.py` |
 | `scripts/94_context_cleanup.py` | Уборка контекста и проверка индекса | `memory check` → расхождения для пересборки, пункты передачи и статусы для ручного разбора | OpenCode API, `infra/db/memory.py` | `infra/db/test_memory.py` (контракт `check`) |
 | `infra/db/schema_timescale.sql` | Целевая DDL PG: NUMERIC-поля, append-only, уникальные ключи, гипертаблицы при наличии расширения | SQL → таблицы; к рабочей SQLite не применяется | PostgreSQL | `test_timescale_schema.py` |
