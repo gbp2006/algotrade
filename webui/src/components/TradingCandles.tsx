@@ -1,5 +1,12 @@
-import { useEffect, useRef } from 'react';
-import { ActionType, CandleType, dispose, init, registerOverlay, type Chart, type KLineData } from 'klinecharts';
+import { useEffect, useRef, useState } from 'react';
+import { ActionType, CandleType, LineType, dispose, init, registerOverlay, type Chart, type KLineData } from 'klinecharts';
+import { chartViewportAnchor } from '../lib/chartTime';
+
+const indicators = [
+  { name: 'MA', period: 20, pane: { id: 'candle_pane' }, color: '#f5bc57' },
+  { name: 'EMA', period: 20, pane: { id: 'candle_pane' }, color: '#43b7e0' },
+  { name: 'RSI', period: 14, pane: { id: 'rsi_pane', height: 110, minHeight: 70 }, color: '#ac94ff' },
+] as const;
 
 export interface ChartMarker {
   time: number;
@@ -37,14 +44,16 @@ registerOverlay({
   },
 });
 
-export function TradingCandles({ data, markers, onSelect }: {
+export function TradingCandles({ data, markers, onSelect, isChangingPeriod }: {
   data: KLineData[];
   markers: ChartMarker[];
   onSelect: (time: number | null) => void;
+  isChangingPeriod: boolean;
 }) {
   const panel = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const chartRef = useRef<Chart | null>(null);
+  const [activeIndicators, setActiveIndicators] = useState<string[]>([]);
   const fit = () => {
     const chart = chartRef.current;
     if (!chart || !host.current) return;
@@ -99,10 +108,9 @@ export function TradingCandles({ data, markers, onSelect }: {
     if (prefix) {
       data.slice(previous.length - 1).forEach((bar) => chart.updateData(bar));
     } else {
-      const wasAtEnd = chart.getVisibleRange().to >= previous.length;
-      const anchor = previous[chart.getVisibleRange().to - 1]?.timestamp;
+      const anchor = chartViewportAnchor(previous, chart.getVisibleRange().to, data);
       chart.applyNewData(data, false);
-      if (!wasAtEnd && anchor !== undefined) chart.scrollToTimestamp(anchor);
+      if (anchor !== undefined) chart.scrollToTimestamp(anchor);
     }
   }, [data]);
 
@@ -125,6 +133,19 @@ export function TradingCandles({ data, markers, onSelect }: {
   }, [data, markers, onSelect]);
 
   const draw = (name: string) => chartRef.current?.createOverlay({ name, groupId: 'drawings' }, 'candle_pane');
+  const toggleIndicator = ({ name, period, pane, color }: typeof indicators[number]) => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    if (activeIndicators.includes(name)) {
+      chart.removeIndicator(pane.id, name);
+      setActiveIndicators((current) => current.filter((item) => item !== name));
+    } else if (chart.createIndicator({
+      name, calcParams: [period],
+      styles: { lines: [{ color, size: 1.5, style: LineType.Solid, dashedValue: [], smooth: false }] },
+    }, true, pane)) {
+      setActiveIndicators((current) => [...current, name]);
+    }
+  };
 
   return <div ref={panel} role="group" aria-label="График свечей"
     className="bg-surface [&:fullscreen]:flex [&:fullscreen]:flex-col">
@@ -147,6 +168,18 @@ export function TradingCandles({ data, markers, onSelect }: {
         void action?.catch(() => undefined);
       }}>Полный экран</button>}
     </div>
-    <div ref={host} className="h-[460px] w-full overflow-hidden rounded-lg border border-line [div:fullscreen_&]:flex-1" />
+    <div role="group" aria-label="Индикаторы" className="mb-2 flex flex-wrap items-center gap-2">
+      {indicators.map((indicator) => {
+        const active = activeIndicators.includes(indicator.name);
+        return <button key={indicator.name} className={active ? 'btn-primary' : 'btn'}
+          aria-pressed={active} onClick={() => toggleIndicator(indicator)}>
+          {indicator.name} {indicator.period}
+        </button>;
+      })}
+      {isChangingPeriod && <span role="status" className="text-xs text-muted">Загружаем свечи…</span>}
+    </div>
+    <div ref={host} aria-busy={isChangingPeriod}
+      className={`h-[460px] w-full overflow-hidden rounded-lg border border-line [div:fullscreen_&]:flex-1
+        ${isChangingPeriod ? 'pointer-events-none opacity-60' : ''}`} />
   </div>;
 }

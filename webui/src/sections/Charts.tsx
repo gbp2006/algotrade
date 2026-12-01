@@ -68,6 +68,11 @@ export function Charts() {
       .then((bars) => ({ candles: bars, symbol: marketSymbol }))
       : api.candles(tf, windowDays, robot?.id ?? '', endDate),
     enabled: Boolean(symbol || robot),
+    placeholderData: (previous, query) => {
+      const key = query?.queryKey;
+      return key?.[1] === candleKey[1] && key?.[2] === candleKey[2] && key?.[5] === endDate
+        ? previous : undefined;
+    },
     refetchInterval: 30_000,
   });
   const flows = useQuery({
@@ -96,24 +101,25 @@ export function Charts() {
   const fills = useQuery({
     queryKey: ['chart-fills', fillSymbol, fillConfig, firstDay, lastDay],
     queryFn: () => api.chartExecutions(fillSymbol, fillConfig, firstDay ?? '', lastDay ?? ''),
-    enabled: Boolean((symbol || fillConfig) && firstDay && lastDay && layers.trades),
+    enabled: Boolean(!candles.isPlaceholderData && (symbol || fillConfig) && firstDay && lastDay && layers.trades),
     refetchInterval: 30_000,
   });
   const runtime = useQuery({ queryKey: keys.runtime, queryFn: api.runtime, refetchInterval: 30_000 });
   const trading = useQuery({
     queryKey: ['trading-status'], queryFn: api.tradingStatus, refetchInterval: 30_000,
   });
-  const last = candles.data?.candles.at(-1);
+  const last = candles.isPlaceholderData ? undefined : candles.data?.candles.at(-1);
   const displayedFills = useMemo(() => {
-    if (!candles.data || !layers.trades) return [];
+    if (candles.isPlaceholderData || !layers.trades) return [];
     const available = new Set(candleData.map((bar) => bar.timestamp));
     return (fills.data ?? []).flatMap((fill) => {
       const time = executionBarTime(fill.ts, tf, available);
       return time === null ? [] : [{ fill, time }];
     });
-  }, [tf, candles.data, candleData, layers.trades, fills.data]);
+  }, [tf, candles.isPlaceholderData, candleData, layers.trades, fills.data]);
 
   const markers = useMemo<ChartMarker[]>(() => {
+    if (candles.isPlaceholderData) return [];
     const result: ChartMarker[] = [];
     const available = new Set(candleData.map((bar) => bar.timestamp));
     const groups = new Map<string, { marker: ChartMarker; count: number }>();
@@ -159,7 +165,7 @@ export function Charts() {
       }
     }
     return result;
-  }, [candleData, displayedFills, flows.data, orderRows, layers, symbol, fillConfig, tf]);
+  }, [candles.isPlaceholderData, candleData, displayedFills, flows.data, orderRows, layers, symbol, fillConfig, tf]);
   const detailFills = selectedBar === null
     ? displayedFills.slice(0, 10) : displayedFills.filter(({ time }) => time === selectedBar);
 
@@ -265,11 +271,12 @@ export function Charts() {
               {instruments.error && <ErrorBox error={instruments.error} />}
               {candles.isLoading && <Loading />}
               {candles.error && <ErrorBox error={candles.error} />}
-              {layers.trades && fills.error && <ErrorBox error={fills.error} />}
+              {!candles.isPlaceholderData && layers.trades && fills.error && <ErrorBox error={fills.error} />}
               {candleData.length ? (
                 <Suspense fallback={<Loading />}>
-                  <TradingCandles key={fillSymbol || robot?.id}
-                    data={candleData} markers={markers} onSelect={setSelectedBar} />
+                  <TradingCandles key={JSON.stringify([fillSymbol || robot?.id, endDate])}
+                    data={candleData} markers={markers} onSelect={setSelectedBar}
+                    isChangingPeriod={candles.isPlaceholderData} />
                 </Suspense>
               ) : !candles.isLoading && !candles.error &&
                 <div className="empty">Нет свечей за выбранный период</div>}
@@ -324,7 +331,7 @@ export function Charts() {
           <p className="mb-3 text-xs text-muted">Нажмите на свечу, чтобы увидеть её сделки.</p>
           <div className="grid max-h-96 gap-2 overflow-auto">
             {!layers.trades && <div className="empty">Слой сделок выключен</div>}
-            {layers.trades && !fills.isLoading && !fills.error && !detailFills.length &&
+            {layers.trades && !candles.isPlaceholderData && !fills.isLoading && !fills.error && !detailFills.length &&
               <div className="empty">{selectedBar === null ? 'На графике нет исполнений' : 'На этой свече нет исполнений'}</div>}
             {detailFills.map(({ fill }) => (
               <div key={fill.id} className="rounded-lg border border-line p-2 text-xs">

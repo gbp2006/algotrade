@@ -1,6 +1,18 @@
 const periodMinutes: Record<string, number> = { M1: 1, M5: 5, M15: 15, M30: 30, H1: 60, D: 1440 };
 const moscowOffset = 3 * 3600_000;
 
+export function chartViewportAnchor(
+  previous: ReadonlyArray<{ timestamp: number }>,
+  visibleEnd: number,
+  next: ReadonlyArray<{ timestamp: number }>,
+): number | undefined {
+  const first = next[0];
+  const last = next.at(-1);
+  if (!first || !last || visibleEnd >= previous.length) return undefined;
+  const anchor = previous[visibleEnd - 1]?.timestamp;
+  return anchor !== undefined && anchor >= first.timestamp && anchor <= last.timestamp ? anchor : undefined;
+}
+
 export function executionBarTime(
   timestamp: string, period: string, available: ReadonlySet<number>,
 ): number | null {

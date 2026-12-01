@@ -1,8 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { executionBarTime } from './chartTime';
+import { chartViewportAnchor, executionBarTime } from './chartTime';
 
 const axis = (date: string) => (Date.parse(date));
 const open = axis('2026-11-30T13:55:00Z');
+
+describe('видимый диапазон графика', () => {
+  const bars = (...timestamps: number[]) => timestamps.map((timestamp) => ({ timestamp }));
+  const previous = bars(10, 20, 30, 40, 50, 60);
+  const next = bars(10, 40, 70);
+
+  it('сохраняет правую границу истории при смене длительности свечи', () => {
+    expect(chartViewportAnchor(previous, 3, next)).toBe(30);
+  });
+
+  it('оставляет график у правого края при просмотре последних свечей', () => {
+    expect(chartViewportAnchor(previous, previous.length, next)).toBeUndefined();
+  });
+
+  it('открывает конец нового диапазона, когда старая дата за его пределами', () => {
+    expect(chartViewportAnchor(previous, 3, bars(40, 70))).toBeUndefined();
+    expect(chartViewportAnchor(previous, 3, [])).toBeUndefined();
+    expect(chartViewportAnchor([], 0, next)).toBeUndefined();
+  });
+});
 
 describe('маркер исполнения на графике', () => {
   it('привязывает UTC, явное смещение и локальную запись к одной свече МСК', () => {
