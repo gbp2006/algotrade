@@ -12,7 +12,7 @@
 
 ## Найденные баги
 
-- [ ] `./run.sh check-ui` (`webui/check-all.mjs`) падает с `TimeoutError: Waiting for selector button[role="tab"]`, если в окружении не заданы `ALGO_UI_USER` и `ALGO_UI_PASSWORD` (панель закрыта паролем) — решить безопасный способ передачи или запуска проверки после деплоя (01.12).
+- [x] `./run.sh check-ui` (`webui/check-all.mjs`) падает с `TimeoutError: Waiting for selector button[role="tab"]`, если в окружении не заданы `ALGO_UI_USER` и `ALGO_UI_PASSWORD` — добавлена поддержка API-токена `panel_ui_token` в `auth.json` / `ALGO_UI_TOKEN` (`63ce803`, 02.12).
 - [ ] Холодный замер `/api/state` (медленный ответ кэша) — из аудита панели (`PROGRESS.md`).
 
 ## Открытые вопросы
