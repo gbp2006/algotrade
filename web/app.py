@@ -302,12 +302,32 @@ def _cash_flow_poll_loop() -> None:
 
 
 def _warm_cache() -> None:
-    """Подогреть тяжёлые вызовы `/api/state`, чтобы первый запрос не ждал сеть."""
-    jobs = [quote, price_series,
-            lambda: timer_state("algotrading-scheduler.service"),
+    """Подогреть тяжёлые вызовы `/api/state`, чтобы первый запрос не ждал сеть.
+
+    Котировки нужны для каждого инструмента активных бумажных конфигов,
+    свечи — для основного инструмента.
+    """
+    jobs = [lambda: timer_state("algotrading-scheduler.service"),
             lambda: timer_state("algotrading-update-live.timer"),
             lambda: timer_state("algotrading-backup.timer"),
             lambda: timer_state("algotrading-web.service")]
+    if REMOTE:
+        jobs.append(_remote_paper)
+    seen: set[str] = set()
+    for cfg in _configs():
+        try:
+            inst = instrument_of(cfg)
+            sym = inst_symbol(inst)
+        except Exception:  # noqa: BLE001 — нет контракта: греем остальные
+            continue
+        if sym in seen:
+            continue
+        seen.add(sym)
+        jobs.append(lambda inst=inst: quote_for(inst))
+    # `/api/state` отдаёт свечи только по default-инструменту.
+    jobs.append(price_series)
+    if not seen:
+        jobs.append(quote)
     for job in jobs:
         try:
             job()
@@ -337,7 +357,7 @@ def _remote_paper() -> str | None:
                 return r.read().decode("utf-8")
         except Exception:  # noqa: BLE001 — сервер недоступен: читаем локальный файл
             return None
-    return _cached("paper:remote", 5, fetch)
+    return _cached("paper:remote", 5, fetch, stale=True)
 
 
 def read_paper() -> list[dict]:
@@ -480,7 +500,7 @@ def candles(tf: str = "M5", days: int = 2, config_id: str | None = None,
 
 
 def timer_state(name: str) -> str:
-    """Состояние systemd-юнита; кэш 10 с убирает 3 подпроцесса из `/api/state`."""
+    """Состояние systemd-юнита с фоновым обновлением после истечения кэша."""
     def fetch():
         try:
             r = subprocess.run(["systemctl", "is-active", name],
@@ -488,7 +508,7 @@ def timer_state(name: str) -> str:
             return r.stdout.strip() or "unknown"
         except Exception:
             return "n/a"
-    return _cached(f"timer:{name}", 10, fetch)
+    return _cached(f"timer:{name}", 10, fetch, stale=True)
 
 
 def config_stats(cfg, rows: list[dict], price: float | None = None) -> dict:

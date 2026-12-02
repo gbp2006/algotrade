@@ -21,6 +21,23 @@ wd = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(wd)
 
 class TestWatchdog(unittest.TestCase):
+    def test_fund_reconciliation_works_without_futures_jobs(self):
+        store = mock.Mock()
+        store.list_accounts.return_value = [{"id": "1234", "key_ref": "read-reference"}]
+        store.list_instances.return_value = [
+            {"id": "fund", "spec_id": "money_market", "account": "1234", "status": "paused",
+             "params": {"symbol": "FMMM@MISX"}},
+        ]
+        with mock.patch("algo.robot_store.RobotStore", return_value=store), \
+             mock.patch("algo.broker.secrets.resolve_secret", return_value="fixture"), \
+             mock.patch("algo.broker.finam.FinamBroker") as broker, \
+             mock.patch("algo.trade_journal.fund_reconciliation_needed", return_value=True), \
+             mock.patch("algo.trade_journal.reconcile_fund_trades", return_value={"filled": 1}) as sync:
+            self.assertEqual(wd.fund_execution_warnings(), [])
+            sync.assert_called_once_with(broker.return_value, "1234",
+                                         {"money_market:fund", "close:fund:FMMM@MISX"})
+            store.list_jobs.assert_not_called()
+
     def test_runs_as_script_without_pythonpath(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -30,6 +47,13 @@ class TestWatchdog(unittest.TestCase):
             package = root / "algo"
             package.mkdir()
             (package / "__init__.py").touch()
+            (package / "trade_journal.py").touch()
+            (package / "robot_store.py").write_text(
+                "class RobotStore:\n"
+                "    def list_accounts(self):\n"
+                "        return []\n"
+                "    def list_instances(self, **kw):\n"
+                "        return []\n", encoding="utf-8")
             (package / "market_history.py").write_text(
                 "from datetime import datetime, timezone\n"
                 "MSK = timezone.utc\n"
@@ -76,6 +100,7 @@ class TestWatchdog(unittest.TestCase):
         with mock.patch.object(wd, "market_data_health", return_value=("2026-11-20", [])), \
              mock.patch.object(wd, "systemd_active", side_effect=lambda name: name != wd.TIMERS[0]), \
              mock.patch.object(wd, "fund_parking_warnings", return_value=[]), \
+             mock.patch.object(wd, "fund_execution_warnings", return_value=[]), \
              mock.patch.object(wd, "backup_age_hours", return_value=1):
             result = wd.check()
         self.assertFalse(result["ok"])
@@ -88,6 +113,7 @@ class TestWatchdog(unittest.TestCase):
             with mock.patch.object(wd, "BACKUP_STATE", state), \
                  mock.patch.object(wd, "market_data_health", return_value=(None, [])), \
                  mock.patch.object(wd, "systemd_active", return_value=True), \
+                 mock.patch.object(wd, "fund_execution_warnings", return_value=[]), \
                  mock.patch.object(wd, "fund_parking_warnings", return_value=[]):
                 state.write_text(json.dumps({"at": datetime.now().isoformat()}), encoding="utf-8")
                 self.assertEqual(wd.check()["warnings"], [])

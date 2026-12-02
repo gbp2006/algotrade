@@ -261,6 +261,48 @@ class TestTradeJournal(unittest.TestCase):
             self.assertEqual(rows[0]["pnl"], -97.14)  # -(12.337-12.289)*2*1000 - 1.14
             self.assertEqual(rows[1]["pnl"], -1.14)   # открытие шорта: только комиссия
 
+    def test_reconcile_fund_trades_uses_confirmed_lots_without_replaying(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "trades.db"
+            account, config, symbol = "2102993", "money_market:mm1", "FMMM@MISX"
+            order = dict(row("fund", "sent"), order_id="fund-order", config=config,
+                         symbol=symbol, qty=5)
+            tj.append(order, db)
+            tj.append(dict(order, client_id="future", client_order_id="future",
+                           order_id="future-order", config="future"), db)
+            tj.mark_execution("fund", status="partial", executed_qty=2, path=db)
+
+            first = {"trade_id": "lot-1", "order_id": "fund-order",
+                     "account_id": account, "symbol": symbol, "side": "SIDE_BUY",
+                     "size": {"value": "3"}, "price": {"value": "109.1"},
+                     "timestamp": "2026-11-23T10:56:01Z"}
+            second = dict(first, trade_id="lot-2", size={"value": "2"})
+
+            class Broker:
+                trades_seen = [first]
+
+                def trades(self, account, limit):
+                    return self.trades_seen
+
+            broker = Broker()
+            self.assertTrue(tj.fund_reconciliation_needed(account, {config}, "2026-11-23", path=db))
+            self.assertEqual(tj.reconcile_fund_trades(broker, account, {config}, path=db)["filled"], 0)
+            self.assertEqual(tj.executed_qty("fund", db), 3)
+            broker.trades_seen = [first, second,
+                                  dict(first, trade_id="wrong-account", account_id="other"),
+                                  dict(second, trade_id="wrong-side", side="SIDE_SELL"),
+                                  dict(second, trade_id="future-lot", order_id="future-order")]
+            self.assertEqual(tj.reconcile_fund_trades(broker, account, {config}, path=db)["filled"], 1)
+            self.assertEqual(tj.reconcile_fund_trades(broker, account, {config}, path=db)["filled"], 0)
+            self.assertFalse(tj.fund_reconciliation_needed(account, {config}, "2026-11-23", path=db))
+            self.assertEqual(tj.executed_qty("fund", db), 5)
+            self.assertFalse(tj.mark_execution("fund", status="partial", executed_qty=2, path=db))
+            with tj.connect(db) as c:
+                self.assertEqual(list(map(tuple, c.execute(
+                    "SELECT trade_id,qty FROM trades ORDER BY trade_id"))), [("lot-1", 3), ("lot-2", 2)])
+                self.assertEqual(c.execute(
+                    "SELECT COUNT(*) FROM order_events WHERE status='filled'").fetchone()[0], 1)
+
     def test_chart_executions_filters_confirmed_trades_by_moscow_day(self):
         with tempfile.TemporaryDirectory() as tmp:
             db = Path(tmp) / "trades.db"

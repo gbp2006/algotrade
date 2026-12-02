@@ -5,7 +5,8 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
-from datetime import datetime
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -120,6 +121,44 @@ def fund_parking_warnings() -> list[str]:
     return out
 
 
+def fund_execution_warnings() -> list[str]:
+    """Фоновая сверка фонда, в том числе на счетах без фьючерсных запусков."""
+    from algo import trade_journal
+    from algo.robot_store import RobotStore
+
+    st = RobotStore()
+    accounts = {a["id"]: a for a in st.list_accounts()}
+    configs: dict[str, set[str]] = {}
+    for inst in st.list_instances(mode="live"):
+        account = inst.get("account")
+        if inst.get("spec_id") != "money_market" or account not in accounts:
+            continue
+        iid = inst["id"]
+        symbol = (inst.get("params") or {}).get("symbol") or "FMMM@MISX"
+        configs.setdefault(account, set()).update(
+            (f"money_market:{iid}", f"close:{iid}:{symbol}"))
+    since = (datetime.now().date() - timedelta(days=7)).isoformat()
+
+    def reconcile(account: str) -> str | None:
+        from algo.broker.finam import FinamBroker
+        from algo.broker.secrets import resolve_secret
+
+        try:
+            if not trade_journal.fund_reconciliation_needed(account, configs[account], since):
+                return None
+            ref = accounts[account].get("key_ref") or "{env:FINAM_SECRET}"
+            broker = FinamBroker(secret=resolve_secret(ref), account=account, timeout=5)
+            result = trade_journal.reconcile_fund_trades(broker, account, configs[account])
+            if "error" not in result:
+                return None
+        except Exception:  # noqa: BLE001 — сбой одного счёта не прерывает сверку
+            pass
+        return f"фонд: не удалось сверить исполнения на счёте …{account[-4:]}"
+
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return [warning for warning in pool.map(reconcile, configs) if warning]
+
+
 def check() -> dict:
     problems: list[str] = []
     warnings: list[str] = []
@@ -132,6 +171,10 @@ def check() -> dict:
             problems.append(f"{t}: не активен")
 
     warnings.extend(fund_parking_warnings())
+    try:
+        warnings.extend(fund_execution_warnings())
+    except Exception:  # noqa: BLE001 — здоровье сервисов видно и при сбое журнала
+        warnings.append("фонд: не удалось запустить сверку исполнений")
 
     backup_age = backup_age_hours(now)
     if backup_age is None:

@@ -267,14 +267,14 @@ def full_response(client_order_id: str, path: Path | None = None) -> list[Any]:
 def executed_qty(client_order_id: str, path: Path | None = None) -> int:
     """Фактически исполненное количество по заявке (из таблицы `trades`).
 
-    `refresh_executions()` пишет в `trades` **накопительное** `executed_quantity`
-    брокера: partial(2) → filled(5). Поэтому SUM тут был бы неверен (7 вместо 5) —
-    берём последнее/максимальное значение. Это число идёт в модель позиций для
-    сверки, ошибка означала бы ложную авто-паузу робота.
+    Сделки с идентификатором суммируются. Строки без него содержат накопительное
+    количество, поэтому берём максимум двух независимо полученных итогов.
     """
     with connect(path) as c:
-        row = c.execute("SELECT COALESCE(MAX(qty),0) AS q FROM trades "
-                        "WHERE client_order_id=?", (str(client_order_id),)).fetchone()
+        row = c.execute(
+            "SELECT MAX(COALESCE(MAX(CASE WHEN trade_id='' THEN qty END),0), "
+            "COALESCE(SUM(CASE WHEN trade_id<>'' THEN qty END),0)) AS q "
+            "FROM trades WHERE client_order_id=?", (str(client_order_id),)).fetchone()
     return int(row["q"] if row else 0)
 
 
@@ -298,8 +298,9 @@ def mark_execution(client_order_id: str, *, status: str, executed_qty: float,
     cid = str(client_order_id)
     csv_path = Path(csv_path) if csv_path else None
     with connect(path) as c:
+        c.execute("BEGIN IMMEDIATE")
         row = c.execute("SELECT * FROM orders WHERE client_order_id=?", (cid,)).fetchone()
-        if row is None:
+        if row is None or (row["status"] == "filled" and status != "filled"):
             return False
         qty = int(round(executed_qty))
         fill_price = price or float(row["price"] or 0)
@@ -324,8 +325,11 @@ def mark_execution(client_order_id: str, *, status: str, executed_qty: float,
         c.execute(
             "INSERT INTO order_events (client_order_id, ts, status, detail) "
             "VALUES (?,?,?,?)", (cid, now, status, note[:200]))
-        if qty > 0:
-            if fill_price > 0:
+        if qty > 0 and fill_price > 0:
+            real_qty = c.execute(
+                "SELECT COALESCE(SUM(qty),0) FROM trades "
+                "WHERE client_order_id=? AND trade_id<>''", (cid,)).fetchone()[0]
+            if real_qty < qty:
                 c.execute(
                     "INSERT INTO trades (client_order_id, order_id, ts, symbol, side, "
                     "qty, price, account, config) VALUES (?,?,?,?,?,?,?,?,?)",
@@ -457,40 +461,70 @@ def sync_trades(broker: Any, account: str, *, path: Path | None = None,
     идемпотентность `client_id` не меняются (ADR 30.11). Старая строка,
     созданная `mark_execution()` по цене лимитки, обогащается на месте.
     """
+    return _sync_trades(broker, account, path=path, limit=limit)
+
+
+def reconcile_fund_trades(broker: Any, account: str, configs: set[str], *,
+                          path: Path | None = None) -> dict:
+    """Записать сделки фонда и подтвердить полное исполнение по истории Финама."""
+    return _sync_trades(broker, account, path=path, limit=50, fund_configs=configs)
+
+
+def fund_reconciliation_needed(account: str, configs: set[str], since: str, *,
+                               path: Path | None = None) -> bool:
+    with connect(path) as c:
+        return any(r["config"] in configs for r in c.execute(
+            "SELECT config FROM orders WHERE account=? AND ts>=? AND order_id<>'' "
+            "AND status IN ('sent','partial')", (account, since)))
+
+
+def _sync_trades(broker: Any, account: str, *, path: Path | None, limit: int,
+                 fund_configs: set[str] | None = None) -> dict:
     try:
         rows = broker.trades(account, limit=limit)
     except Exception as exc:  # noqa: BLE001 — аналитика не должна ронять прогон
         return {"checked": 0, "added": 0, "enriched": 0,
                 "error": f"{type(exc).__name__}: {exc}"[:200]}
-    added = enriched = 0
+    added = enriched = filled = 0
     with connect(path) as c:
+        c.execute("BEGIN IMMEDIATE")
+        observed: dict[str, sqlite3.Row] = {}
         for t in rows:
             trade_id = str(t.get("trade_id") or "")
-            if not trade_id:
-                continue
-            if c.execute("SELECT 1 FROM trades WHERE trade_id=?",
-                         (trade_id,)).fetchone():
-                continue
             order_id = str(t.get("order_id") or "")
-            row = c.execute("SELECT client_order_id, config FROM orders "
-                            "WHERE order_id=?", (order_id,)).fetchone()
+            if not trade_id or str(t.get("account_id") or account) != account:
+                continue
+            row = c.execute("SELECT * FROM orders WHERE account=? AND order_id=? "
+                            "AND order_id<>''", (account, order_id)).fetchone()
             cid = str(row["client_order_id"] or "") if row else ""
             config = str(row["config"] or "") if row else ""
             price = _scalar(t.get("price"))
             qty = int(round(_scalar(t.get("size"))))
+            side = str(t.get("side") or "").replace("SIDE_", "").lower()
+            symbol = str(t.get("symbol") or "")
+            if fund_configs is not None:
+                if (config not in fund_configs or not row or side != row["side"]
+                        or symbol != row["symbol"] or qty <= 0 or price <= 0):
+                    continue
+                observed[cid] = row
+                c.execute(
+                    "UPDATE trades SET client_order_id=?, config=? WHERE trade_id=? "
+                    "AND client_order_id='' AND account=? AND order_id=?",
+                    (cid, config, trade_id, account, order_id))
+            if c.execute("SELECT 1 FROM trades WHERE trade_id=?",
+                         (trade_id,)).fetchone():
+                continue
             commission_raw = t.get("commission") or {}
             commission = (_scalar(commission_raw.get("value"))
                           if isinstance(commission_raw, dict)
                           else _scalar(commission_raw))
-            side = str(t.get("side") or "").replace("SIDE_", "").lower()
             values = (cid, order_id, str(t.get("timestamp") or ""),
-                      str(t.get("symbol") or ""), side, qty, price,
-                      str(t.get("account_id") or account), config, trade_id,
-                      price, commission)
+                      symbol, side, qty, price, account, config, trade_id, price, commission)
             old = c.execute(
-                "SELECT id FROM trades WHERE order_id=? AND trade_id='' "
-                "AND ABS(qty-?) < 0.01 LIMIT 1", (order_id, qty)).fetchone()
-            if old:
+                "SELECT id FROM trades WHERE account=? AND order_id=? AND order_id<>'' "
+                "AND trade_id='' AND ABS(qty-?) < 0.01 LIMIT 1",
+                (account, order_id, qty)).fetchone()
+            if old and fund_configs is None:
                 c.execute(
                     "UPDATE trades SET client_order_id=?, trade_id=?, "
                     "real_price=?, commission=? WHERE id=?",
@@ -502,7 +536,25 @@ def sync_trades(broker: Any, account: str, *, path: Path | None = None,
                 "qty, price, account, config, trade_id, real_price, commission) "
                 "VALUES (?,?,?,?,?,?,?,?,?,?,?,?)", values)
             added += 1
-    return {"checked": len(rows), "added": added, "enriched": enriched}
+        for cid, order in observed.items():
+            qty, ts = c.execute(
+                "SELECT COALESCE(SUM(qty),0), MAX(ts) FROM trades WHERE account=? "
+                "AND order_id=? AND symbol=? AND side=? AND trade_id<>''",
+                (account, order["order_id"], order["symbol"], order["side"])).fetchone()
+            c.execute("DELETE FROM trades WHERE client_order_id=? AND trade_id='' AND qty<=?",
+                      (cid, qty))
+            if qty != order["qty"] or order["status"] not in ("sent", "partial"):
+                continue
+            detail = f"filled:{qty} · подтверждено историей сделок Финама"
+            c.execute("UPDATE orders SET status='filled', reason=? "
+                      "WHERE client_order_id=?", (detail, cid))
+            c.execute("INSERT INTO order_events (client_order_id, ts, status, detail) "
+                      "VALUES (?,?,'filled',?)", (cid, ts, detail))
+            filled += 1
+    result = {"checked": len(rows), "added": added, "enriched": enriched}
+    if fund_configs is not None:
+        result["filled"] = filled
+    return result
 
 
 def _trade_multiplier(symbol: str) -> float:
