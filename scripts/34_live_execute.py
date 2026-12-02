@@ -346,15 +346,23 @@ def main(argv: list[str] | None = None) -> int:
                 continue
             notes.append(f"{acc_id}: equity {equity:.0f} ₽, экспозиции "
                          f"{sorted(set().union(*(p['exposures'] for p in symbols.values())))}")
+            # Обновляем статусы открытых заявок (sent/partial/uncertain) до сверки:
+            # другой робот на том же счёте (например, money_market) мог только что
+            # отправить заявку, которая ещё не полностью исполнилась на бирже.
+            refreshed_pre: dict = {}
+            try:
+                refreshed_pre = tj.refresh_executions(
+                    broker, acc_id, csv_path=LIVE) or {}
+            except Exception as exc:  # noqa: BLE001 — при недоступности API сверяем по журналу
+                print(f"{acc_id}: обновление исполнений недоступно — {exc}")
             model, uncertain = journal_positions(acc_id)
-            if uncertain:
-                # F03: ответ мог потеряться, но заявка исполнена — опрашиваем
-                # брокера ещё раз до STOP, чтобы не блокировать торговлю зря.
-                try:
-                    tj.refresh_executions(broker, acc_id, csv_path=LIVE)
-                    model, uncertain = journal_positions(acc_id)
-                except Exception as exc:  # noqa: BLE001 — при недоступности API STOP как раньше
-                    print(f"{acc_id}: повторная сверка недоступна — {exc}")
+            for item in refreshed_pre.get("open_sent", ()):
+                sym = item["symbol"]
+                signed = int(round(float(item["qty"]))) * (
+                    1 if item["side"] == "buy" else -1)
+                model[sym] = model.get(sym, 0) - signed
+                if model[sym] == 0:
+                    model.pop(sym, None)
             if uncertain:
                 note = f"{acc_id}: {uncertain} неопределённых заявок — ручная сверка"
                 notes.append(note)

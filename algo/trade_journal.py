@@ -402,6 +402,7 @@ def refresh_executions(broker: Any, account: str, *, path: Path | None = None,
             by_cid[cid] = item
     updated = 0
     details: dict[str, dict] = {}
+    open_sent: list[dict] = []
     for r in sent:
         item = by_cid.get(r["client_order_id"])
         if item is None:
@@ -414,8 +415,16 @@ def refresh_executions(broker: Any, account: str, *, path: Path | None = None,
                                   path=path):
                     updated += 1
             continue
-        status = _STATUS_MAP.get(str(item.get("status") or ""), "")
+        broker_status = str(item.get("status") or "")
+        status = _STATUS_MAP.get(broker_status, "")
         if not status:
+            if r["status"] == "sent" and broker_status == "ORDER_STATUS_NEW":
+                open_sent.append({
+                    "client_order_id": r["client_order_id"],
+                    "symbol": r["symbol"],
+                    "side": r["side"],
+                    "qty": float(r["qty"] or 0),
+                })
             if r["status"] != "pending":
                 continue
             # Заявка у брокера есть, но статус незнакомый — консервативно
@@ -436,7 +445,8 @@ def refresh_executions(broker: Any, account: str, *, path: Path | None = None,
                           price=price, ts=str(item.get("transact_at") or ""),
                           detail=detail, path=path, csv_path=csv_path):
             updated += 1
-    return {"checked": len(sent), "updated": updated, "details": details}
+    return {"checked": len(sent), "updated": updated,
+            "details": details, "open_sent": open_sent}
 
 
 def sync_trades(broker: Any, account: str, *, path: Path | None = None,

@@ -39,7 +39,7 @@ def journal_positions(account: str,
             qty = int(float(r.get("qty") or 0))
             if status in ("filled", "partial", "cancelled"):
                 executed = tj.executed_qty(r.get("client_order_id") or "")
-                if status == "cancelled" and not executed:
+                if status in ("cancelled", "partial") and not executed:
                     continue
                 if executed:
                     qty = executed

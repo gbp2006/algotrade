@@ -279,6 +279,25 @@ class TestTradeJournal(unittest.TestCase):
             self.assertEqual({r["trade_id"] for r in by_symbol}, {"utc", "local"})
             self.assertEqual({r["trade_id"] for r in by_robot}, {"utc", "other"})
 
+    def test_refresh_executions_reports_open_sent_new_order(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            db = Path(tmp) / "trades.db"
+            tj.append(dict(row("cid-new", "sent"), symbol="FMMM@MISX", qty=6673), db)
+
+            class Broker:
+                def orders(self, account):
+                    return [{"order_id": "ord-new", "status": "ORDER_STATUS_NEW",
+                             "executed_quantity": {"value": "0"},
+                             "order": {"client_order_id": "cid-new"}}]
+
+            result = tj.refresh_executions(Broker(), "2102993", path=db)
+            self.assertEqual(result["open_sent"], [{
+                "client_order_id": "cid-new",
+                "symbol": "FMMM@MISX",
+                "side": "buy",
+                "qty": 6673.0,
+            }])
+
     def test_backup_is_readable(self):
         with tempfile.TemporaryDirectory() as tmp:
             db = Path(tmp) / "trades.db"

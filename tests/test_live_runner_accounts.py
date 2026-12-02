@@ -381,6 +381,62 @@ class TestExecutionBackfill(_LiveEventsIsolated, unittest.TestCase):
         notes = summary.call_args.args[5]
         self.assertTrue(any("факты брокера" in n for n in notes))
 
+    def test_pre_reconcile_refreshes_open_sent_order(self):
+        """Открытая sent-заявка соседнего робота (ORDER_STATUS_NEW) не вызывает авто-паузу."""
+        settings = lc.parse_settings({
+            "defaults": {"pricing": "signal"},
+            "accounts": {"A2": {}},
+            "robots": {"r2": {"account": "A2"}},
+        })
+        plan = {"target": 0, "price": 12.29, "robots": ["r2"],
+                "pricings": {"signal"}, "expiry": True,
+                "exposures": [2.0], "when": "23:00"}
+        plans = {("A2", ""): {"CNYRUBF@RTSX": dict(plan)}}
+        pause = mock.Mock()
+        seen_expected = []
+
+        def check_reconcile(broker, expected, *, account=None, enforce=True):
+            seen_expected.append(dict(expected))
+            return []
+
+        refresh_result = {
+            "checked": 1, "updated": 0, "details": {},
+            "open_sent": [{"client_order_id": "mm-1", "symbol": "FMMM@MISX",
+                           "side": "buy", "qty": 6673.0}],
+        }
+        refresh = mock.Mock(return_value=refresh_result)
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp) / "live_run.json"
+            patches = (
+                mock.patch.object(mod, "live_settings_from_store", return_value=settings),
+                mock.patch.object(mod, "collect_signals", return_value=(plans, [], [])),
+                mock.patch.object(mod, "FinamBroker", BrokerFactory),
+                mock.patch.object(mod, "resolve_secret", return_value="test-secret"),
+                mock.patch.object(mod, "account_equity", return_value=200_000.0),
+                mock.patch.object(mod, "journal_positions",
+                                  return_value=({"FMMM@MISX": 6673}, 0)),
+                mock.patch.object(mod, "reconcile_guard", side_effect=check_reconcile),
+                mock.patch.object(mod, "auto_pause_account", pause),
+                mock.patch.object(mod, "broker_positions", return_value={}),
+                mock.patch.object(mod, "expiry_ok", return_value=True),
+                mock.patch.object(mod.tj, "refresh_executions", refresh),
+                mock.patch.object(mod.tj, "sync_trades",
+                                  return_value={"added": 0, "enriched": 0}),
+                mock.patch.object(mod, "sync_live_runtime", return_value=[]),
+                mock.patch.object(mod, "RobotStore", return_value=SimpleNamespace()),
+                mock.patch.object(mod, "OrderGateway", FakeGateway),
+                mock.patch.object(mod, "SUMMARY", summary),
+            )
+            with ExitStack() as stack:
+                for patcher in patches:
+                    stack.enter_context(patcher)
+                rc = mod.main([])
+
+        self.assertEqual(rc, 0)
+        pause.assert_not_called()
+        self.assertGreaterEqual(refresh.call_count, 1)
+        self.assertEqual(seen_expected, [{}])
+
 
 if __name__ == "__main__":
     unittest.main()
