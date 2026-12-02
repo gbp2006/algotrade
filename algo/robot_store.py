@@ -126,6 +126,21 @@ class RobotStore:
                 CREATE TABLE IF NOT EXISTS broker_links (
                   name TEXT PRIMARY KEY, account TEXT, status TEXT,
                   detail TEXT, last_check TEXT);
+                CREATE TABLE IF NOT EXISTS broker_schedule (
+                  broker TEXT PRIMARY KEY,
+                  weekdays_json TEXT NOT NULL DEFAULT '[0,1,2,3,4]',
+                  start_time TEXT NOT NULL DEFAULT '09:00',
+                  end_time TEXT NOT NULL DEFAULT '23:30',
+                  updated_at TEXT);
+                CREATE TABLE IF NOT EXISTS broker_calendar_overrides (
+                  broker TEXT NOT NULL,
+                  day TEXT NOT NULL,
+                  status TEXT NOT NULL,
+                  start_time TEXT NOT NULL DEFAULT '',
+                  end_time TEXT NOT NULL DEFAULT '',
+                  reason TEXT NOT NULL DEFAULT '',
+                  updated_at TEXT,
+                  PRIMARY KEY (broker, day));
                 CREATE TABLE IF NOT EXISTS runtime_state (
                   instance_id TEXT PRIMARY KEY, symbol TEXT, position INTEGER,
                   equity REAL, last_price REAL, last_decision TEXT,
@@ -907,6 +922,78 @@ class RobotStore:
                 "SELECT * FROM robot_decisions WHERE instance_id=? "
                 "ORDER BY day DESC, ts DESC LIMIT ?", (iid, int(limit))).fetchall()
         return [dict(r) for r in rows]
+
+    # ---------- расписание и календарь брокера ----------
+    def get_broker_schedule(self, broker: str = "finam") -> dict:
+        with self._conn() as c:
+            row = c.execute(
+                "SELECT * FROM broker_schedule WHERE broker=?", (broker,),
+            ).fetchone()
+        if row is None:
+            return {
+                "broker": broker, "weekdays": [0, 1, 2, 3, 4],
+                "start_time": "09:00", "end_time": "23:30", "updated_at": "",
+            }
+        return {
+            "broker": row["broker"],
+            "weekdays": json.loads(row["weekdays_json"]),
+            "start_time": row["start_time"],
+            "end_time": row["end_time"],
+            "updated_at": row["updated_at"] or "",
+        }
+
+    def save_broker_schedule(self, broker: str, weekdays: list[int],
+                             start_time: str, end_time: str) -> dict:
+        now = _now()
+        with self._conn() as c:
+            c.execute(
+                "INSERT INTO broker_schedule (broker, weekdays_json, start_time, end_time, updated_at) "
+                "VALUES (?,?,?,?,?) ON CONFLICT(broker) DO UPDATE SET "
+                "weekdays_json=excluded.weekdays_json, start_time=excluded.start_time, "
+                "end_time=excluded.end_time, updated_at=excluded.updated_at",
+                (broker, _dumps(list(weekdays)), start_time, end_time, now),
+            )
+        return self.get_broker_schedule(broker)
+
+    def list_calendar_overrides(self, broker: str = "finam",
+                                month: str | None = None) -> list[dict]:
+        sql = "SELECT * FROM broker_calendar_overrides WHERE broker=?"
+        args: list[Any] = [broker]
+        if month:
+            sql += " AND day LIKE ?"
+            args.append(f"{month}-%")
+        sql += " ORDER BY day"
+        with self._conn() as c:
+            rows = c.execute(sql, args).fetchall()
+        return [dict(r) for r in rows]
+
+    def upsert_calendar_override(self, broker: str, day: str, status: str,
+                                 start_time: str = "", end_time: str = "",
+                                 reason: str = "") -> dict:
+        now = _now()
+        with self._conn() as c:
+            c.execute(
+                "INSERT INTO broker_calendar_overrides "
+                "(broker, day, status, start_time, end_time, reason, updated_at) "
+                "VALUES (?,?,?,?,?,?,?) ON CONFLICT(broker, day) DO UPDATE SET "
+                "status=excluded.status, start_time=excluded.start_time, "
+                "end_time=excluded.end_time, reason=excluded.reason, "
+                "updated_at=excluded.updated_at",
+                (broker, day, status, start_time, end_time, reason, now),
+            )
+            row = c.execute(
+                "SELECT * FROM broker_calendar_overrides WHERE broker=? AND day=?",
+                (broker, day),
+            ).fetchone()
+        return dict(row)
+
+    def delete_calendar_override(self, broker: str, day: str) -> bool:
+        with self._conn() as c:
+            cur = c.execute(
+                "DELETE FROM broker_calendar_overrides WHERE broker=? AND day=?",
+                (broker, day),
+            )
+            return cur.rowcount > 0
 
     # ---------- внутреннее ----------
     def _check_live(self, mode: str, status: str, data: dict) -> None:

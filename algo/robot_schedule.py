@@ -16,7 +16,7 @@ from .robot_store import RobotStore
 
 WEEKDAYS = ("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
 TIME_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
-FRIDAY_EXIT_TIME = "23:40"
+FRIDAY_EXIT_TIME = "23:30"
 
 
 def job_id(instance_id: str) -> str:
@@ -168,11 +168,16 @@ def read_schedule(store: RobotStore, instance: dict[str, Any]) -> dict[str, Any]
 
 def save_schedule(store: RobotStore, instance: dict[str, Any],
                   payload: dict[str, Any]) -> dict[str, Any]:
+    from . import broker_schedule
+
     values = normalize(payload)
     base = default_schedule(instance)
     row = {**base, **values}
     row["id"] = base["id"]
     row["owner"] = base["owner"]
+    issues = broker_schedule.schedule_issues_for_robot(row, store.get_broker_schedule())
+    if issues:
+        raise ValueError("расписание выходит за окно брокера: " + "; ".join(issues))
     store.upsert_job(row)
     return read_schedule(store, instance)
 

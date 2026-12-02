@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import argparse
+from datetime import datetime, timedelta, timezone
 import json
 import os
 import sys
@@ -20,7 +21,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from algo import broker_schedule  # noqa: E402
 from algo.robot_schedule import regime_for_slot  # noqa: E402
+
+MSK = timezone(timedelta(hours=3))
 
 PANEL = os.environ.get("ALGO_PANEL_URL", "http://127.0.0.1:8080")
 
@@ -35,7 +39,16 @@ def main() -> int:
     parser.add_argument("--instance", required=True, help="id робота money_market")
     parser.add_argument("--slot-time", default="", help="время слота планировщика HH:MM")
     parser.add_argument("--regime", help="явно переопределить режим")
+    parser.add_argument("--ignore-schedule", action="store_true",
+                        help="игнорировать общее расписание брокера")
     args = parser.parse_args()
+
+    if not args.ignore_schedule:
+        allowed, reason = broker_schedule.evaluate_moment(datetime.now(MSK))
+        if not allowed:
+            print(json.dumps({"ok": True, "skipped": True, "reason": reason},
+                             ensure_ascii=False))
+            return 0
 
     regime = args.regime
     if not regime and args.slot_time:

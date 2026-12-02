@@ -69,7 +69,7 @@ class TestDefaults(unittest.TestCase):
         inst = {**PAPER, "mode": "live",
                 "params": {"entry": "13:50", "ma_window": 200, "close_friday": True}}
         default = rs.default_schedule(inst)
-        self.assertEqual(default["times"], ["13:50", "23:40"])
+        self.assertEqual(default["times"], ["13:50", "23:30"])
 
 
 class TestFundSlotRegime(unittest.TestCase):

@@ -35,6 +35,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from . import broker_schedule
 from .robot_store import RobotStore
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -380,7 +381,12 @@ def run_once(now: datetime | None = None, execute: bool | None = None,
     fired: list[str] = []
     with ThreadPoolExecutor(max_workers=MAX_WORKERS) as pool:
         for job in jobs:
+            is_robot = str(job.id).startswith("inst:")
             for slot in _slots_for(job, now):
+                if is_robot and job.interval_min:
+                    allowed, _ = broker_schedule.evaluate_moment(slot, st)
+                    if not allowed:
+                        continue
                 stamp = slot.strftime("%Y-%m-%d %H:%M")
                 run_id = st.claim_run(job.id, stamp)
                 if run_id is None:
@@ -396,6 +402,12 @@ def run_once(now: datetime | None = None, execute: bool | None = None,
                     _log(f"SKIP {job.id}: пропущенный слот {stamp} без реплея")
                     st.finish_run(run_id, "skipped", "нет catchup_template")
                     continue
+                if is_robot:
+                    allowed, reason = broker_schedule.evaluate_moment(slot, st)
+                    if not allowed:
+                        _log(f"SKIP-BROKER {job.id}: {reason}")
+                        st.finish_run(run_id, "skipped", reason)
+                        continue
                 no_funds = funds_skip(job, st)
                 if no_funds:
                     if not no_funds.empty_account:

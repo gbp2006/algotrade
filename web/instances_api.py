@@ -19,7 +19,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 
-from algo import (account_poller, backtest_preview,
+from algo import (account_poller, backtest_preview, broker_schedule,
                   cash_flow_store, instruments_catalog as catalog,
                   live_control, live_events, robot_library as lib, robot_naming as naming,
                   robot_schedule, robot_trade, scheduler,
@@ -714,6 +714,72 @@ def broker_check_view(name: str) -> dict:
 @router.post("/brokers/{name}/check")
 def broker_check(name: str):
     return broker_check_view(name)
+
+
+def _resolve_month(month: str | None) -> tuple[int, int]:
+    if not month:
+        now = datetime.now(broker_schedule.MSK)
+        return now.year, now.month
+    try:
+        parts = month.strip().split("-")
+        year, mon = int(parts[0]), int(parts[1])
+        if len(parts) != 2 or mon < 1 or mon > 12:
+            raise ValueError
+        return year, mon
+    except (ValueError, IndexError):
+        raise HTTPException(400, "месяц должен быть в формате YYYY-MM")
+
+
+@router.get("/brokers/{name}/schedule")
+def broker_schedule_get(name: str, month: str | None = None,
+                        store: RobotStore = Depends(get_store)):
+    year, mon = _resolve_month(month)
+    month_key = f"{year:04d}-{mon:02d}"
+    return {
+        "broker": name,
+        "schedule": store.get_broker_schedule(name),
+        "calendar": broker_schedule.month_calendar(year, mon, store, broker=name),
+        "overrides": store.list_calendar_overrides(name, month=month_key),
+        "robot_conflicts": broker_schedule.check_robot_schedules(store, broker=name),
+    }
+
+
+@router.put("/brokers/{name}/schedule")
+@router.post("/brokers/{name}/schedule")
+def broker_schedule_save(name: str, payload: dict,
+                         store: RobotStore = Depends(get_store)):
+    try:
+        clean = broker_schedule.normalize_schedule(payload)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    saved = store.save_broker_schedule(
+        name, clean["weekdays"], clean["start_time"], clean["end_time"],
+    )
+    return {
+        "broker": name,
+        "schedule": saved,
+        "robot_conflicts": broker_schedule.check_robot_schedules(store, broker=name),
+    }
+
+
+@router.put("/brokers/{name}/calendar/{day}")
+def broker_calendar_upsert(name: str, day: str, payload: dict,
+                           store: RobotStore = Depends(get_store)):
+    try:
+        clean = broker_schedule.normalize_override(day, payload)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc))
+    return store.upsert_calendar_override(
+        name, clean["day"], clean["status"],
+        clean["start_time"], clean["end_time"], clean["reason"],
+    )
+
+
+@router.delete("/brokers/{name}/calendar/{day}")
+def broker_calendar_delete(name: str, day: str,
+                           store: RobotStore = Depends(get_store)):
+    removed = store.delete_calendar_override(name, day)
+    return {"ok": True, "removed": removed, "broker": name, "day": day}
 
 
 # ---------- вкладка «Торговля» ----------

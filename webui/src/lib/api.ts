@@ -34,6 +34,8 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const get = <T>(path: string): Promise<T> => request<T>(path);
 export const post = <T>(path: string, body: unknown): Promise<T> =>
   request<T>(path, { method: 'POST', body: JSON.stringify(body) });
+export const put = <T>(path: string, body: unknown): Promise<T> =>
+  request<T>(path, { method: 'PUT', body: JSON.stringify(body) });
 export const patchRequest = <T>(path: string, body: unknown): Promise<T> =>
   request<T>(path, { method: 'PATCH', body: JSON.stringify(body) });
 export const del = <T>(path: string): Promise<T> =>
@@ -255,6 +257,20 @@ export const api = {
   brokers: () => get<Record<string, unknown>[]>('/api/brokers'),
   brokerCheck: (name: string) =>
     post<{ ok: boolean; detail: string }>(`/api/brokers/${encodeURIComponent(name)}/check`, {}),
+  brokerSchedule: (name: string, month?: string) =>
+    get<BrokerScheduleResponse>(
+      `/api/brokers/${encodeURIComponent(name)}/schedule${month ? `?month=${encodeURIComponent(month)}` : ''}`),
+  brokerScheduleSave: (name: string, payload: {
+    weekdays: number[]; start_time: string; end_time: string;
+  }) => put<{ broker: string; schedule: BrokerSchedule; robot_conflicts: BrokerRobotConflict[] }>(
+    `/api/brokers/${encodeURIComponent(name)}/schedule`, payload),
+  brokerCalendarSet: (name: string, day: string, payload: {
+    status: 'blocked' | 'allowed'; start_time?: string; end_time?: string; reason?: string;
+  }) => put<BrokerCalendarOverride>(
+    `/api/brokers/${encodeURIComponent(name)}/calendar/${encodeURIComponent(day)}`, payload),
+  brokerCalendarDelete: (name: string, day: string) =>
+    del<{ ok: boolean; removed: boolean }>(
+      `/api/brokers/${encodeURIComponent(name)}/calendar/${encodeURIComponent(day)}`),
   serviceKey: () => get<Record<string, unknown>>('/api/service-key'),
   setServiceKey: (secret: string) =>
     post<Record<string, unknown>>('/api/service-key', { secret }),
@@ -273,6 +289,57 @@ export type PanelToken = {
   prefix: string;
   created_at: string;
   expires_at: number | null;
+};
+
+export type BrokerSchedule = {
+  broker: string;
+  weekdays: number[];
+  start_time: string;
+  end_time: string;
+  updated_at?: string;
+};
+
+export type BrokerCalendarDay = {
+  day: string;
+  date_num: number;
+  weekday: number;
+  allowed: boolean;
+  source: 'weekday' | 'weekend' | 'allowed' | 'blocked';
+  start_time: string;
+  end_time: string;
+  reason: string;
+  custom_hours: boolean;
+};
+
+export type BrokerCalendarOverride = {
+  broker: string;
+  day: string;
+  status: 'blocked' | 'allowed';
+  start_time: string;
+  end_time: string;
+  reason: string;
+};
+
+export type BrokerRobotConflict = {
+  instance_id: string;
+  name: string;
+  enabled: boolean;
+  issues: string[];
+};
+
+export type BrokerScheduleResponse = {
+  broker: string;
+  schedule: BrokerSchedule;
+  calendar: {
+    broker: string;
+    month: string;
+    year: number;
+    month_num: number;
+    first_weekday: number;
+    days: BrokerCalendarDay[];
+  };
+  overrides: BrokerCalendarOverride[];
+  robot_conflicts: BrokerRobotConflict[];
 };
 
 export type PanelTokenCreated = PanelToken & { token: string };

@@ -153,7 +153,7 @@ class TestHTTPApi(unittest.TestCase):
                                     "mode": "paper", "params": {"entry": "13:50"}})
         status, data = request(web_app.app, "GET", "/api/instances/sched-1/schedule")
         self.assertEqual(status, 200)
-        self.assertEqual(data["times"], ["13:50", "23:40"])
+        self.assertEqual(data["times"], ["13:50", "23:30"])
         self.assertFalse(data["enabled"])
         status, saved = request(web_app.app, "POST", "/api/instances/sched-1/schedule",
                                 {**data, "enabled": True})

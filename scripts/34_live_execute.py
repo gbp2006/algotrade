@@ -42,6 +42,7 @@ from algo.broker.live_guard import (  # noqa: E402
     account_equity, battle_limits, decision_client_id, expiry_allows,
     parse_pricing, price_for, quote_age_sec, reconcile_guard,
 )
+from algo import broker_schedule  # noqa: E402
 from algo import live_events  # noqa: E402
 from algo import trade_journal as tj  # noqa: E402
 from algo.journal_positions import journal_positions as shared_journal_positions  # noqa: E402
@@ -261,7 +262,15 @@ def main(argv: list[str] | None = None) -> int:
                     help="дата решений из paper.csv (по умолчанию сегодня)")
     ap.add_argument("--instance", default=os.environ.get("ALGO_JOB_OWNER", ""),
                     help="id робота своего задания (по умолчанию ALGO_JOB_OWNER)")
+    ap.add_argument("--ignore-schedule", action="store_true",
+                    help="игнорировать общее расписание брокера (ручная отладка)")
     args = ap.parse_args(argv)
+
+    if not args.ignore_schedule:
+        allowed, reason = broker_schedule.evaluate_moment(datetime.now(MSK))
+        if not allowed:
+            return early_exit(args, "broker_schedule_closed",
+                              f"торги у брокера запрещены: {reason}")
 
     # Локов и файлового STOP больше нет: повторный прогон ловит client_id
     # в журнале, а авария ставит робота на паузу (ADR 27.11/29.11).

@@ -7,6 +7,7 @@ import { depositCompare } from '../lib/infoPanels';
 import { activeRobotsForAccount, formatLinks, robotLabel } from '../lib/robotLinks';
 import type { CashFlowRow } from '../lib/types';
 import { EntityLink } from '../components/EntityDetails';
+import { BrokerCalendar } from '../components/BrokerCalendar';
 import { CashFlowForm } from '../components/CashFlowForm';
 import { useUi } from '../store/ui';
 import {
@@ -341,6 +342,7 @@ export function Accounts() {
               {!brokers.data?.length && <div className="empty">Брокеры не зарегистрированы</div>}
             </div>
           </Card>
+          <BrokerCalendar broker="finam" />
           <Card title="Имена ключей" className="mt-4">
             <p className="text-[11px] text-muted">Только имена ссылок из auth.json — значения никогда не показываются.</p>
             <div className="mt-2 flex flex-wrap gap-2">
