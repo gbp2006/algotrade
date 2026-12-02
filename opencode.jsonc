@@ -2,16 +2,29 @@
 {
   "$schema": "https://opencode.ai/config.json",
   "default_agent": "build",
-  "small_model": "openai/gpt-6-luna",
+  "model": "opencode/deepseek-v4.1-flash-free",
+  "small_model": "opencode/deepseek-v4.1-flash-free",
+  "policies": [
+    {
+      "action": "provider.use",
+      "resource": "*",
+      "effect": "deny"
+    },
+    {
+      "action": "provider.use",
+      "resource": "opencode",
+      "effect": "allow"
+    }
+  ],
   "agents": {
     "build": {
-      "model": "openai/gpt-6.2-sol#medium"
+      "model": "opencode/deepseek-v4.1-flash-free"
     },
     "plan": {
-      "model": "openai/gpt-6.2-astra"
+      "model": "opencode/deepseek-v4.1-flash-free"
     },
     "title": {
-      "model": "openai/gpt-6-luna#none"
+      "model": "opencode/deepseek-v4.1-flash-free"
     }
   },
   "watcher": {

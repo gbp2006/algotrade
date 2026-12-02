@@ -83,11 +83,13 @@
 Оставшиеся юниты WSL — `web`, `scheduler`, `update-live`, `backup`; учебные
 `daily`/`morning`/`friday`/`channel`/`shadow` удалены (ADR 29.11).
 
-Доступ к WSL из песочницы — только через VPN `Sysinv SSTP` (NetworkManager,
-интерфейс `ppp0`). Если `192.168.0.230` не пингуется, поднять соединение
-**самому**, не спрашивая:
+При потере доступа к WSL или панели первым делом проверь профиль
+`Sysinv SSTP` в NetworkManager и маршрут к `192.168.0.230` через `ppp0`.
+Если профиль неактивен или маршрут через VPN пропал, подними соединение
+командой `nmcli con up 'Sysinv SSTP'`, затем повтори проверку SSH или панели.
 ```bash
-nmcli con up "Sysinv SSTP"   # ppp0, сеть 192.168.100.x
+nmcli -t -f NAME,TYPE,DEVICE connection show --active
+ip route get 192.168.0.230
 ssh wsl-algo                 # ~/.ssh/config: 192.168.0.230:2222, zt, ~/.ssh/wsl_algotrading
 python3 scripts/check_panel_health.py
 ```

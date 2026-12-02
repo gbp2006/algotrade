@@ -3,11 +3,16 @@
   "$schema": "https://opencode.ai/config.json",
 
   "default_agent": "build",
-  "small_model": "openai/gpt-6-luna",
+  "model": "opencode/deepseek-v4.1-flash-free",
+  "small_model": "opencode/deepseek-v4.1-flash-free",
+  "policies": [
+    { "action": "provider.use", "resource": "*", "effect": "deny" },
+    { "action": "provider.use", "resource": "opencode", "effect": "allow" }
+  ],
   "agents": {
-    "build": { "model": "openai/gpt-6.2-sol#medium" },
-    "plan": { "model": "openai/gpt-6.2-astra" },
-    "title": { "model": "openai/gpt-6-luna#none" }
+    "build": { "model": "opencode/deepseek-v4.1-flash-free" },
+    "plan": { "model": "opencode/deepseek-v4.1-flash-free" },
+    "title": { "model": "opencode/deepseek-v4.1-flash-free" }
   },
 
   // Исключаем шум от артефактов; .git/HEAD нужен для смены ветки.
