@@ -98,8 +98,17 @@ for (let i = 0; i < 7; i += 1) {
   // поэтому проверяем реальное содержимое каждой вкладки, а не одни подписи.
   for (let j = 0; j < tabCount; j += 1) {
     const tab = (await page.$$('button[role="tab"]'))[j];
+    const tabLabel = await tab?.evaluate((el) => el.textContent.trim());
     if (tab) await tab.click();
-    if (i === 5) {
+    if (i === 0 && tabLabel === 'Аллокация') {
+      try {
+        await page.waitForFunction(() => [...document.querySelectorAll('[role="tabpanel"] button')]
+          .some((button) => button.textContent.trim() === 'Ребалансировать сейчас'),
+        { timeout: 15000 });
+      } catch (error) {
+        if (error.name !== 'TimeoutError') throw error;
+      }
+    } else if (i === 5) {
       await page.waitForFunction((title) => document
         .querySelector('[role="tabpanel"][data-state="active"]')?.textContent.includes(title),
       { timeout: 15000 }, historyPanels[j]);
@@ -582,12 +591,21 @@ try {
   await linksPage.evaluate(() => window.history.back());
   await linksPage.waitForFunction((url) => window.location.href === url, { timeout: 15000 }, accountUrl);
   await linksPage.reload({ waitUntil: 'domcontentloaded' });
-  await linksPage.waitForSelector(`${dialog} select[aria-label="Период истории счёта"]`, { timeout: 15000 });
-  await linksPage.select(`${dialog} select`, '7');
-  if (!await clickButton(linksPage, 'Закрыть', await linksPage.$(dialog))) {
-    problems.push('счета и роботы: карточка не закрывается');
+  const period = `${dialog} select[aria-label="Период истории счёта"]`;
+  await linksPage.waitForSelector(period, { timeout: 15000 });
+  await linksPage.select(period, '7');
+  // Загрузка графика меняет размеры карточки. Клавиатурная активация кнопки
+  // проверяет закрытие независимо от положения липкой шапки.
+  const closeButton = await linksPage.waitForSelector(
+    `${dialog} header button::-p-text(Закрыть)`, { visible: true, timeout: 15000 },
+  );
+  await closeButton.press('Enter');
+  try {
+    await linksPage.waitForFunction((selector) => !document.querySelector(selector)
+      && !new URLSearchParams(location.search).has('detail'), { timeout: 15000 }, dialog);
+  } catch (error) {
+    throw new Error('после кнопки «Закрыть» осталась карточка или параметр detail', { cause: error });
   }
-  await linksPage.waitForSelector(dialog, { hidden: true, timeout: 15000 });
 } catch (error) {
   problems.push(`счета и роботы: ${error.message}`);
 } finally {

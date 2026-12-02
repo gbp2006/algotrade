@@ -105,7 +105,6 @@ if [ "$APPLY" = 1 ]; then
     # на старом коде даже после выкладки (например, без ALGO_JOB_OWNER).
     ssh "$REMOTE" 'set -e; for unit in algotrading-web.service algotrading-scheduler.service; do sudo -n systemctl restart "$unit"; sudo -n systemctl is-active "$unit"; done'
     echo "панель и планировщик перезапущены"
-    health_code=$(curl -sS -m 5 -o /tmp/algo_health.json -w '%{http_code}' http://192.168.0.230/api/health 2>/dev/null || echo "000")
-    echo "healthcheck http://192.168.0.230/api/health -> HTTP $health_code $(head -c 160 /tmp/algo_health.json 2>/dev/null || true)"
+    python3 scripts/check_panel_health.py
   fi
 fi
