@@ -1,17 +1,30 @@
 /* Проверяет 7 разделов: меню, вкладки, диалоги, безопасные контролы, правку счёта, deep-link, ошибки JS. */
 import puppeteer from 'puppeteer-core';
-import { writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const url = process.argv[2] || 'http://192.168.0.230/ui/';
-// Секреты только из окружения: ALGO_UI_USER / ALGO_UI_PASSWORD.
+// Секреты только из окружения или auth.json: ALGO_UI_USER / ALGO_UI_PASSWORD / ALGO_UI_TOKEN.
 const uiUser = process.env.ALGO_UI_USER || '';
 const uiPassword = process.env.ALGO_UI_PASSWORD || '';
+const readLocalToken = () => {
+  if (process.env.ALGO_UI_TOKEN) return process.env.ALGO_UI_TOKEN;
+  const authPath = resolve(dirname(fileURLToPath(import.meta.url)), '..', 'auth.json');
+  if (!existsSync(authPath)) return '';
+  try {
+    const data = JSON.parse(readFileSync(authPath, 'utf8'));
+    return String(data?.panel_ui_token || '');
+  } catch {
+    return '';
+  }
+};
+const uiToken = readLocalToken();
 const browser = await puppeteer.launch({
   executablePath: '/usr/bin/google-chrome',
   headless: true,
   args: ['--no-sandbox', '--disable-gpu', '--disable-dev-shm-usage'],
 });
-const page = await browser.newPage();
 const problems = [];
 const watch = (p) => {
   p.on('console', (msg) => {
@@ -21,7 +34,15 @@ const watch = (p) => {
   p.on('requestfailed', (req) =>
     problems.push(`requestfailed: ${req.url()} ${req.failure()?.errorText ?? ''}`));
 };
-watch(page);
+const openPage = async (withWatch = true) => {
+  const p = await browser.newPage();
+  if (withWatch) watch(p);
+  if (uiToken && !(uiUser && uiPassword)) {
+    await p.setExtraHTTPHeaders({ Authorization: `Bearer ${uiToken}` });
+  }
+  return p;
+};
+const page = await openPage();
 
 // Проверяем только подписи вкладок: они стабильны и не зависят от данных.
 const REQUIRED = [
@@ -321,8 +342,7 @@ else {
 
 // Таблица роботов: те же возможности, что у счетов — сортировка, видимость
 // колонок, поиск по строкам и отсутствие ограничения по высоте.
-const robotTable = await browser.newPage();
-watch(robotTable);
+const robotTable = await openPage();
 await robotTable.goto(`${base}/robots`, { waitUntil: 'domcontentloaded', timeout: 30000 });
 await new Promise((r) => setTimeout(r, 1800));
 // Вкладка сохраняется в localStorage — открываем именно «Мои роботы»,
@@ -423,8 +443,7 @@ if (tableUi.rows) {
 await robotTable.close();
 
 // Подтверждение удаления счёта и инспектор JSON логов: открыть и отменить.
-const dialogs = await browser.newPage();
-watch(dialogs);
+const dialogs = await openPage();
 await openAccountsList(dialogs);
 await checkDialog(dialogs, 'Удалить', 'Удалить счёт', 'Отмена');
 await dialogs.goto(`${base}/logs`, { waitUntil: 'domcontentloaded', timeout: 30000 });
@@ -498,8 +517,7 @@ await dialogs.close();
 
 // Прямые ссылки всех разделов: панель сама меняет URL через pushState,
 // поэтому обновление страницы обязано открывать тот же раздел, а не 404.
-const deep = await browser.newPage();
-watch(deep);
+const deep = await openPage();
 for (const [path, label] of [
   ['/portfolio', 'Портфель и обзор'], ['/charts', 'Торговля и графики'],
   ['/library', 'Алгоритмы и шаблоны'], ['/robots', 'Роботы'],
@@ -514,8 +532,7 @@ for (const [path, label] of [
 }
 await deep.close();
 
-const narrow = await browser.newPage();
-watch(narrow);
+const narrow = await openPage();
 try {
   await narrow.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true });
   await narrow.goto(`${base}/robots`, { waitUntil: 'domcontentloaded', timeout: 30000 });
@@ -545,8 +562,7 @@ try {
   await narrow.close();
 }
 
-const linksPage = await browser.newPage();
-watch(linksPage);
+const linksPage = await openPage();
 try {
   await linksPage.setViewport({ width: 900, height: 800 });
   await linksPage.goto(`${base}/robots`, { waitUntil: 'domcontentloaded', timeout: 30000 });
@@ -578,8 +594,7 @@ try {
   await linksPage.close();
 }
 
-const chartPage = await browser.newPage();
-watch(chartPage);
+const chartPage = await openPage();
 try {
   await chartPage.goto(`${base}/charts`, { waitUntil: 'domcontentloaded', timeout: 30000 });
   await chartPage.waitForSelector('button[role="tab"]', { timeout: 15000 });
@@ -616,7 +631,7 @@ try {
 }
 
 for (const failingPath of ['/api/journal', '/api/cash-flows']) {
-  const historyPage = await browser.newPage();
+  const historyPage = await openPage(false);
   const failureMessage = 'Проверка отображения ошибки загрузки';
   try {
     await historyPage.setRequestInterception(true);
